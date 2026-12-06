@@ -75,6 +75,7 @@ interface PaymentRecord {
 interface InvoiceRecord {
   id: string;
   provider: string;
+  providerInvoiceId: string;
   invoiceNumber: string | null;
   amount: number;
   currency: string;
@@ -360,7 +361,9 @@ export function BillingView() {
           </CardHeader>
           <CardContent>
             {payments.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">No payments recorded.</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                No payments recorded.
+              </p>
             ) : (
               <Table>
                 <TableHeader>
@@ -373,7 +376,9 @@ export function BillingView() {
                 <TableBody>
                   {payments.map((pay) => (
                     <TableRow key={pay.id}>
-                      <TableCell className="text-xs">{formatDateTime(pay.paidAt ?? pay.createdAt)}</TableCell>
+                      <TableCell className="text-xs">
+                        {formatDateTime(pay.paidAt ?? pay.createdAt)}
+                      </TableCell>
                       <TableCell className="text-xs font-medium">
                         {pay.amount.toFixed(2)} {pay.currency}
                       </TableCell>

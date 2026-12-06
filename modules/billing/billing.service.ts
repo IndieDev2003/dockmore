@@ -90,9 +90,7 @@ export function applyBillingEventTransition(
     case "subscription.payment_failed": {
       next.status = "past_due";
       if (!next.gracePeriodEndsAt) {
-        next.gracePeriodEndsAt = new Date(
-          now.getTime() + gracePeriodDays * 24 * 60 * 60 * 1000,
-        );
+        next.gracePeriodEndsAt = new Date(now.getTime() + gracePeriodDays * 24 * 60 * 60 * 1000);
       }
       break;
     }
@@ -123,9 +121,7 @@ export function applyBillingEventTransition(
   return next;
 }
 
-export async function getWorkspaceSubscriptionDetails(
-  workspaceId: mongoose.Types.ObjectId,
-) {
+export async function getWorkspaceSubscriptionDetails(workspaceId: mongoose.Types.ObjectId) {
   const [entitlements, plans] = await Promise.all([
     getUserEntitlements(workspaceId),
     listActivePlans(),
@@ -282,10 +278,7 @@ export async function cancelWorkspaceSubscription(params: {
 
 export async function listWorkspacePayments(workspaceId: mongoose.Types.ObjectId) {
   await connectDB();
-  const docs = await PaymentModel.find({ workspaceId })
-    .sort({ createdAt: -1 })
-    .limit(100)
-    .lean();
+  const docs = await PaymentModel.find({ workspaceId }).sort({ createdAt: -1 }).limit(100).lean();
 
   return docs.map((p) => ({
     id: p._id.toString(),
@@ -302,10 +295,7 @@ export async function listWorkspacePayments(workspaceId: mongoose.Types.ObjectId
 
 export async function listWorkspaceInvoices(workspaceId: mongoose.Types.ObjectId) {
   await connectDB();
-  const docs = await InvoiceModel.find({ workspaceId })
-    .sort({ issuedAt: -1 })
-    .limit(100)
-    .lean();
+  const docs = await InvoiceModel.find({ workspaceId }).sort({ issuedAt: -1 }).limit(100).lean();
 
   return docs.map((inv) => ({
     id: inv._id.toString(),
@@ -444,12 +434,16 @@ export async function handleBillingWebhook(params: {
       workspaceId: sub.workspaceId,
       type: "subscription_activated",
       title: `Upgraded to ${sub.planCode.toUpperCase()} plan`,
-      message: "Your subscription payment has been verified and your new plan allowances are active.",
+      message:
+        "Your subscription payment has been verified and your new plan allowances are active.",
       severity: "success",
       actionUrl: "/billing",
       sendEmail: true,
     }).catch(() => undefined);
-  } else if (verified.eventType === "subscription.payment_failed" && previousStatus !== "past_due") {
+  } else if (
+    verified.eventType === "subscription.payment_failed" &&
+    previousStatus !== "past_due"
+  ) {
     await createNotification({
       ownerId: sub.ownerId,
       workspaceId: sub.workspaceId,

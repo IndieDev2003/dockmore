@@ -1,10 +1,6 @@
 import type mongoose from "mongoose";
 import { redirect } from "next/navigation";
-import {
-  type AuthenticatedUser,
-  getServerSession,
-  requireSession,
-} from "@/lib/auth/session";
+import { type AuthenticatedUser, getServerSession, requireSession } from "@/lib/auth/session";
 import { AuthorizationError } from "@/lib/errors";
 import type { UserProfileDocument } from "@/models/user-profile.model";
 import type { WorkspaceDocument } from "@/models/workspace.model";

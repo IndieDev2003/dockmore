@@ -176,16 +176,18 @@ export function ConnectionsView() {
     },
   });
 
+  const defaultS3Values: S3FormValues = {
+    name: "",
+    endpoint: "",
+    region: "auto",
+    bucket: "",
+    accessKeyId: "",
+    secretAccessKey: "",
+    forcePathStyle: false,
+  };
+
   const s3Form = useForm({
-    defaultValues: {
-      name: "",
-      endpoint: "",
-      region: "auto",
-      bucket: "",
-      accessKeyId: "",
-      secretAccessKey: "",
-      forcePathStyle: false,
-    } satisfies S3FormValues,
+    defaultValues: defaultS3Values,
     onSubmit: async ({ value }) => {
       await createS3Mutation.mutateAsync(value);
     },

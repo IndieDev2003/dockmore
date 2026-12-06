@@ -153,15 +153,15 @@ export async function searchIndexedFiles(params: SearchIndexedParams) {
       .lean(),
   ]);
 
-  const favKeySet = new Set(favDocs.map((f) => `${f.connectionId.toString()}::${f.providerFileId}`));
+  const favKeySet = new Set(
+    favDocs.map((f) => `${f.connectionId.toString()}::${f.providerFileId}`),
+  );
 
   const items: ExplorerFileItem[] = docs.map((doc) => {
     const connIdStr = doc.connectionId.toString();
     const conn = connMap.get(connIdStr);
     const preset =
-      typeof conn?.providerConfig?.preset === "string"
-        ? conn.providerConfig.preset
-        : undefined;
+      typeof conn?.providerConfig?.preset === "string" ? conn.providerConfig.preset : undefined;
     const compositeId = `${connIdStr}::${doc.providerFileId}`;
 
     return {

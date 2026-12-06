@@ -6,10 +6,7 @@ import { ValidationError } from "@/lib/errors";
 import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { getFileDownload } from "@/modules/files/file.service";
 
-export async function GET(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     await enforceApiRateLimit(request, "files:download", ctx.workspaceIdStr);

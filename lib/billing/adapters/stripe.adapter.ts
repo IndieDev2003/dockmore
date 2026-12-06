@@ -17,10 +17,7 @@ import { ProviderError, ValidationError } from "@/lib/errors";
 const STRIPE_API_BASE = "https://api.stripe.com/v1";
 const STRIPE_TOLERANCE_SECONDS = 300;
 
-function getStripePriceId(
-  planCode: Exclude<PlanCode, "free">,
-  interval: BillingInterval,
-): string {
+function getStripePriceId(planCode: Exclude<PlanCode, "free">, interval: BillingInterval): string {
   const keyMap: Record<string, string | undefined> = {
     "pro:monthly": process.env.STRIPE_PRICE_PRO_MONTHLY,
     "pro:yearly": process.env.STRIPE_PRICE_PRO_YEARLY,
@@ -65,7 +62,11 @@ export function verifyStripeWebhookSignature(
   }
 
   if (Math.abs(nowSeconds - timestamp) > STRIPE_TOLERANCE_SECONDS) {
-    throw new ValidationError("Stripe webhook timestamp outside tolerance window", undefined, "INVALID_WEBHOOK");
+    throw new ValidationError(
+      "Stripe webhook timestamp outside tolerance window",
+      undefined,
+      "INVALID_WEBHOOK",
+    );
   }
 
   const signedPayload = `${timestamp}.${rawBody}`;
@@ -219,10 +220,13 @@ export class StripeBillingAdapter implements BillingProvider {
   async cancelSubscription(input: CancelSubscriptionInput): Promise<void> {
     const secretKey = this.requireSecretKey();
     if (input.immediate) {
-      await fetch(`${STRIPE_API_BASE}/subscriptions/${encodeURIComponent(input.providerSubscriptionId)}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${secretKey}` },
-      });
+      await fetch(
+        `${STRIPE_API_BASE}/subscriptions/${encodeURIComponent(input.providerSubscriptionId)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${secretKey}` },
+        },
+      );
       return;
     }
 
@@ -259,9 +263,7 @@ export class StripeBillingAdapter implements BillingProvider {
     const workspaceId = metadata.workspaceId;
     const ownerId = metadata.ownerId;
     const planCode =
-      metadata.planCode === "pro" || metadata.planCode === "power"
-        ? metadata.planCode
-        : undefined;
+      metadata.planCode === "pro" || metadata.planCode === "power" ? metadata.planCode : undefined;
     const billingInterval =
       metadata.billingInterval === "monthly" || metadata.billingInterval === "yearly"
         ? metadata.billingInterval
@@ -289,7 +291,9 @@ export class StripeBillingAdapter implements BillingProvider {
       return {
         ...base,
         eventType: "subscription.activated",
-        workspaceId: workspaceId ?? (typeof obj.client_reference_id === "string" ? obj.client_reference_id : undefined),
+        workspaceId:
+          workspaceId ??
+          (typeof obj.client_reference_id === "string" ? obj.client_reference_id : undefined),
       };
     }
 
@@ -335,9 +339,16 @@ export class StripeBillingAdapter implements BillingProvider {
 
     if (payload.type === "invoice.paid" || payload.type === "invoice.payment_failed") {
       const paid = payload.type === "invoice.paid";
-      const amountCents = typeof obj.amount_paid === "number" ? obj.amount_paid : typeof obj.amount_due === "number" ? obj.amount_due : 0;
+      const amountCents =
+        typeof obj.amount_paid === "number"
+          ? obj.amount_paid
+          : typeof obj.amount_due === "number"
+            ? obj.amount_due
+            : 0;
       const currency = typeof obj.currency === "string" ? obj.currency.toUpperCase() : "USD";
-      const subDetails = (obj.subscription_details as { metadata?: Record<string, string> } | undefined)?.metadata;
+      const subDetails = (
+        obj.subscription_details as { metadata?: Record<string, string> } | undefined
+      )?.metadata;
 
       return {
         ...base,
@@ -346,27 +357,33 @@ export class StripeBillingAdapter implements BillingProvider {
         eventType: paid ? "subscription.renewed" : "subscription.payment_failed",
         payment: {
           providerPaymentId:
-            typeof obj.payment_intent === "string" ? obj.payment_intent : String(obj.id ?? payload.id),
+            typeof obj.payment_intent === "string"
+              ? obj.payment_intent
+              : String(obj.id ?? payload.id),
           providerOrderId: typeof obj.id === "string" ? obj.id : null,
           amount: amountCents / 100,
           currency,
           status: paid ? "paid" : "failed",
-          description: paid ? "DockMore subscription payment" : "DockMore subscription payment failed",
+          description: paid
+            ? "DockMore subscription payment"
+            : "DockMore subscription payment failed",
           paidAt: paid ? new Date() : null,
         },
-        invoice: typeof obj.id === "string"
-          ? {
-              providerInvoiceId: obj.id,
-              invoiceNumber: typeof obj.number === "string" ? obj.number : null,
-              amount: amountCents / 100,
-              currency,
-              status: paid ? "paid" : "open",
-              hostedInvoiceUrl: typeof obj.hosted_invoice_url === "string" ? obj.hosted_invoice_url : null,
-              pdfUrl: typeof obj.invoice_pdf === "string" ? obj.invoice_pdf : null,
-              issuedAt:
-                typeof obj.created === "number" ? new Date(obj.created * 1000) : new Date(),
-            }
-          : undefined,
+        invoice:
+          typeof obj.id === "string"
+            ? {
+                providerInvoiceId: obj.id,
+                invoiceNumber: typeof obj.number === "string" ? obj.number : null,
+                amount: amountCents / 100,
+                currency,
+                status: paid ? "paid" : "open",
+                hostedInvoiceUrl:
+                  typeof obj.hosted_invoice_url === "string" ? obj.hosted_invoice_url : null,
+                pdfUrl: typeof obj.invoice_pdf === "string" ? obj.invoice_pdf : null,
+                issuedAt:
+                  typeof obj.created === "number" ? new Date(obj.created * 1000) : new Date(),
+              }
+            : undefined,
       };
     }
 
@@ -380,7 +397,9 @@ export class StripeBillingAdapter implements BillingProvider {
         eventType: "payment.refunded",
         payment: {
           providerPaymentId:
-            typeof obj.payment_intent === "string" ? obj.payment_intent : String(obj.id ?? payload.id),
+            typeof obj.payment_intent === "string"
+              ? obj.payment_intent
+              : String(obj.id ?? payload.id),
           amount: amountRefunded / 100,
           currency,
           status: amountRefunded < totalAmount ? "partially_refunded" : "refunded",

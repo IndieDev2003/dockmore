@@ -2,10 +2,7 @@ import { apiOk, handleApiError } from "@/lib/api/handler";
 import { requireTenantContext } from "@/lib/authorization/tenant";
 import { retryUserTransfer } from "@/modules/transfers/transfer.service";
 
-export async function POST(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     const { id } = await context.params;

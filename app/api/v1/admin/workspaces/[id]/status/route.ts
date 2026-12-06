@@ -7,10 +7,7 @@ const statusSchema = z.object({
   status: z.enum(["active", "suspended"]),
 });
 
-export async function PATCH(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireAdminContext(request);
     const { id } = await context.params;

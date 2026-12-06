@@ -1,11 +1,6 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
-export type PaymentStatus =
-  | "pending"
-  | "paid"
-  | "failed"
-  | "refunded"
-  | "partially_refunded";
+export type PaymentStatus = "pending" | "paid" | "failed" | "refunded" | "partially_refunded";
 
 export interface PaymentAttrs {
   ownerId: string;

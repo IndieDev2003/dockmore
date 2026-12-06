@@ -3,10 +3,7 @@ import { requireTenantContext } from "@/lib/authorization/tenant";
 import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { testUserConnection } from "@/modules/connections/connection.service";
 
-export async function POST(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     await enforceApiRateLimit(request, "connections:validate", ctx.workspaceIdStr, {

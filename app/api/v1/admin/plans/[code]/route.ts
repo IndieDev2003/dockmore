@@ -44,10 +44,7 @@ const updatePlanSchema = z.object({
     .optional(),
 });
 
-export async function PATCH(
-  request: Request,
-  context: { params: Promise<{ code: string }> },
-) {
+export async function PATCH(request: Request, context: { params: Promise<{ code: string }> }) {
   try {
     const ctx = await requireAdminContext(request);
     const { code } = await context.params;

@@ -30,11 +30,7 @@ function makePersonalSlug(name: string, userId: string): string {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 32) || "workspace";
-  const suffix = crypto
-    .createHash("sha256")
-    .update(userId)
-    .digest("hex")
-    .slice(0, 8);
+  const suffix = crypto.createHash("sha256").update(userId).digest("hex").slice(0, 8);
   return `${base}-${suffix}`;
 }
 
@@ -216,11 +212,10 @@ export async function updateUserWorkspace(
   };
 }
 
-export async function completeUserOnboarding(userId: string): Promise<{ onboardingCompleted: true }> {
+export async function completeUserOnboarding(
+  userId: string,
+): Promise<{ onboardingCompleted: true }> {
   await connectDB();
-  await UserProfileModel.updateOne(
-    { userId },
-    { $set: { onboardingCompleted: true } },
-  );
+  await UserProfileModel.updateOne({ userId }, { $set: { onboardingCompleted: true } });
   return { onboardingCompleted: true };
 }

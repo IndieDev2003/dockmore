@@ -8,15 +8,9 @@ import { RecentFileModel } from "@/models/recent-file.model";
 import { StorageConnectionModel } from "@/models/storage-connection.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { resolveOwnedConnectionAdapter } from "@/modules/connections/connection.service";
-import {
-  checkEntitlement,
-  checkUsageLimit,
-} from "@/modules/entitlements/entitlement.service";
+import { checkEntitlement, checkUsageLimit } from "@/modules/entitlements/entitlement.service";
 import { recordUsage } from "@/modules/usage/usage.service";
-import type {
-  DownloadAccessResult,
-  ProviderFile,
-} from "@/providers/contracts/storage-provider";
+import type { DownloadAccessResult, ProviderFile } from "@/providers/contracts/storage-provider";
 import { assertCapability } from "@/providers/registry";
 
 export interface ExplorerFileItem {
@@ -84,7 +78,10 @@ export async function recordRecentAccess(params: {
   userId: string;
   workspaceId: mongoose.Types.ObjectId;
   connectionId: mongoose.Types.ObjectId;
-  file: Pick<ProviderFile, "providerFileId" | "name" | "isFolder" | "mimeType" | "size" | "parentId">;
+  file: Pick<
+    ProviderFile,
+    "providerFileId" | "name" | "isFolder" | "mimeType" | "size" | "parentId"
+  >;
   action: "view" | "preview" | "download" | "upload" | "rename";
 }): Promise<void> {
   await RecentFileModel.updateOne(
@@ -274,15 +271,15 @@ export async function listAllIndexedFiles(params: {
   })
     .select("connectionId providerFileId")
     .lean();
-  const favKeySet = new Set(favDocs.map((f) => `${f.connectionId.toString()}::${f.providerFileId}`));
+  const favKeySet = new Set(
+    favDocs.map((f) => `${f.connectionId.toString()}::${f.providerFileId}`),
+  );
 
   const items: ExplorerFileItem[] = docs.map((doc) => {
     const connIdStr = doc.connectionId.toString();
     const conn = connMap.get(connIdStr);
     const preset =
-      typeof conn?.providerConfig?.preset === "string"
-        ? conn.providerConfig.preset
-        : undefined;
+      typeof conn?.providerConfig?.preset === "string" ? conn.providerConfig.preset : undefined;
     const compositeId = `${connIdStr}::${doc.providerFileId}`;
 
     return {

@@ -54,12 +54,8 @@ const RecentFileSchema = new Schema<RecentFileDocument>(
   },
 );
 
-RecentFileSchema.index(
-  { workspaceId: 1, connectionId: 1, providerFileId: 1 },
-  { unique: true },
-);
+RecentFileSchema.index({ workspaceId: 1, connectionId: 1, providerFileId: 1 }, { unique: true });
 RecentFileSchema.index({ workspaceId: 1, accessedAt: -1 });
 
 export const RecentFileModel: Model<RecentFileDocument> =
-  mongoose.models.RecentFile ||
-  mongoose.model<RecentFileDocument>("RecentFile", RecentFileSchema);
+  mongoose.models.RecentFile || mongoose.model<RecentFileDocument>("RecentFile", RecentFileSchema);

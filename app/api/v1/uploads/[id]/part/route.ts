@@ -7,10 +7,7 @@ const partSchema = z.object({
   partNumber: z.coerce.number().int().min(1).max(10_000),
 });
 
-export async function POST(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     const { id } = await context.params;

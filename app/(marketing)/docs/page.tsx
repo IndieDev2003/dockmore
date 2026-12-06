@@ -46,8 +46,12 @@ export default function DocsPage() {
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground space-y-2">
             <p>1. Create a scoped API token or IAM user limited to the target bucket.</p>
-            <p>2. Enter your HTTPS endpoint, region, bucket name, and access keys in Connections.</p>
-            <p>3. DockMore validates SSRF rules and tests bucket connectivity before encrypting keys.</p>
+            <p>
+              2. Enter your HTTPS endpoint, region, bucket name, and access keys in Connections.
+            </p>
+            <p>
+              3. DockMore validates SSRF rules and tests bucket connectivity before encrypting keys.
+            </p>
           </CardContent>
         </Card>
 

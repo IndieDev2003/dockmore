@@ -2,10 +2,7 @@ import { apiOk, handleApiError } from "@/lib/api/handler";
 import { requireTenantContext } from "@/lib/authorization/tenant";
 import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { providerTypeSchema } from "@/lib/validation/schemas";
-import {
-  listAllIndexedFiles,
-  listConnectionFiles,
-} from "@/modules/files/file.service";
+import { listAllIndexedFiles, listConnectionFiles } from "@/modules/files/file.service";
 
 export async function GET(request: Request) {
   try {

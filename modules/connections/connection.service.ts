@@ -171,10 +171,7 @@ export async function resolveOwnedConnectionAdapter(
     providerConfig: connection.providerConfig ?? {},
     onGoogleTokensRefreshed: async (updated: GoogleDriveCredentials) => {
       try {
-        const reEncrypted = encryptCredentials(
-          updated as unknown as Record<string, unknown>,
-          aad,
-        );
+        const reEncrypted = encryptCredentials(updated as unknown as Record<string, unknown>, aad);
         await StorageConnectionModel.updateOne(
           { _id: connection._id, workspaceId },
           {

@@ -49,8 +49,7 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
             <p className="text-sm font-semibold text-foreground">DockMore</p>
             <p className="max-w-md leading-relaxed">
               Bring Your Own Storage (BYOS) management platform. DockMore never sells storage
-              capacity or hosts your files — your data stays inside your own cloud storage
-              accounts.
+              capacity or hosts your files — your data stays inside your own cloud storage accounts.
             </p>
           </div>
           <div className="space-y-2">

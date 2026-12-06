@@ -16,17 +16,11 @@ import { UserProfileModel } from "@/models/user-profile.model";
 import { WorkspaceModel } from "@/models/workspace.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { resolveOwnedConnectionAdapter } from "@/modules/connections/connection.service";
-import {
-  checkEntitlement,
-  checkUsageLimit,
-} from "@/modules/entitlements/entitlement.service";
+import { checkEntitlement, checkUsageLimit } from "@/modules/entitlements/entitlement.service";
 import { upsertFilesIntoCache } from "@/modules/files/file.service";
 import { createNotification } from "@/modules/notifications/notification.service";
 import { recordUsage } from "@/modules/usage/usage.service";
-import type {
-  ProviderFile,
-  StorageProviderAdapter,
-} from "@/providers/contracts/storage-provider";
+import type { ProviderFile, StorageProviderAdapter } from "@/providers/contracts/storage-provider";
 
 export interface PublicTransferJob {
   id: string;
@@ -56,10 +50,7 @@ export interface PublicTransferJob {
   updatedAt: string;
 }
 
-export function calculateTransferProgress(
-  transferredBytes: number,
-  totalBytes?: number,
-): number {
+export function calculateTransferProgress(transferredBytes: number, totalBytes?: number): number {
   if (!totalBytes || totalBytes <= 0) {
     return transferredBytes > 0 ? 50 : 0;
   }
@@ -126,9 +117,7 @@ export interface ExecuteTransferContext {
  * - Reports partial completion if source deletion fails after verified copy.
  * - Skips re-copying if a previous attempt already verified destinationFileId on a move.
  */
-export async function executeTransferWithAdapters(
-  ctx: ExecuteTransferContext,
-): Promise<{
+export async function executeTransferWithAdapters(ctx: ExecuteTransferContext): Promise<{
   destinationFile: ProviderFile;
   partialCompletion: boolean;
   warning?: string;
@@ -334,11 +323,12 @@ export async function createTransferJob(params: {
   await checkUsageLimit(params.workspaceId, "active_transfers", 1, params.userId);
   await checkUsageLimit(params.workspaceId, "transfer_jobs", 1, params.userId);
 
-  const [{ connection: srcConn, adapter: srcAdapter }, { connection: dstConn }] =
-    await Promise.all([
+  const [{ connection: srcConn, adapter: srcAdapter }, { connection: dstConn }] = await Promise.all(
+    [
       resolveOwnedConnectionAdapter(params.workspaceId, params.sourceConnectionId),
       resolveOwnedConnectionAdapter(params.workspaceId, params.destinationConnectionId),
-    ]);
+    ],
+  );
 
   const sourceMeta = await srcAdapter.getMetadata(params.sourceFileId);
   if (sourceMeta.isFolder) {
@@ -457,7 +447,10 @@ export async function processTransferJobById(
   const dstConnId = job.destinationConnectionId.toString();
 
   try {
-    const { adapter: sourceAdapter } = await resolveOwnedConnectionAdapter(job.workspaceId, srcConnId);
+    const { adapter: sourceAdapter } = await resolveOwnedConnectionAdapter(
+      job.workspaceId,
+      srcConnId,
+    );
     const { adapter: destinationAdapter } =
       srcConnId === dstConnId
         ? { adapter: sourceAdapter }
@@ -484,8 +477,10 @@ export async function processTransferJobById(
         if (update.totalBytes !== undefined) $set.totalBytes = update.totalBytes;
         if (update.transferredBytes !== undefined) $set.transferredBytes = update.transferredBytes;
         if (update.progress !== undefined) $set.progress = update.progress;
-        if (update.destinationFileId !== undefined) $set.destinationFileId = update.destinationFileId;
-        if (update.partialCompletion !== undefined) $set.partialCompletion = update.partialCompletion;
+        if (update.destinationFileId !== undefined)
+          $set.destinationFileId = update.destinationFileId;
+        if (update.partialCompletion !== undefined)
+          $set.partialCompletion = update.partialCompletion;
         if (update.error !== undefined) $set.error = update.error;
         if (update.status === "completed" || update.status === "failed") {
           $set.completedAt = new Date();
@@ -494,12 +489,9 @@ export async function processTransferJobById(
       },
     });
 
-    await upsertFilesIntoCache(
-      job.userId,
-      job.workspaceId,
-      job.destinationConnectionId,
-      [outcome.destinationFile],
-    );
+    await upsertFilesIntoCache(job.userId, job.workspaceId, job.destinationConnectionId, [
+      outcome.destinationFile,
+    ]);
     if (job.operation === "move" && !outcome.partialCompletion) {
       await FileCacheModel.deleteOne({
         workspaceId: job.workspaceId,
@@ -552,7 +544,8 @@ export async function processTransferJobById(
         title: outcome.partialCompletion
           ? `Partial move: ${job.sourceFileName}`
           : `Transfer completed: ${job.destinationName ?? job.sourceFileName}`,
-        message: outcome.warning ?? `Your ${job.operation} transfer completed and passed verification.`,
+        message:
+          outcome.warning ?? `Your ${job.operation} transfer completed and passed verification.`,
         severity: outcome.partialCompletion ? "warning" : "success",
         actionUrl: "/transfers",
       }),
@@ -642,10 +635,7 @@ export async function listUserTransfers(params: {
   };
 }
 
-export async function getUserTransfer(
-  workspaceId: mongoose.Types.ObjectId,
-  transferId: string,
-) {
+export async function getUserTransfer(workspaceId: mongoose.Types.ObjectId, transferId: string) {
   await connectDB();
   if (!mongoose.isValidObjectId(transferId)) {
     throw new ValidationError("Invalid transfer ID");
@@ -659,10 +649,7 @@ export async function getUserTransfer(
   return serializeTransfer(doc, nameMap);
 }
 
-export async function cancelUserTransfer(
-  workspaceId: mongoose.Types.ObjectId,
-  transferId: string,
-) {
+export async function cancelUserTransfer(workspaceId: mongoose.Types.ObjectId, transferId: string) {
   await connectDB();
   if (!mongoose.isValidObjectId(transferId)) {
     throw new ValidationError("Invalid transfer ID");

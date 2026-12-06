@@ -2,10 +2,7 @@ import { apiOk, handleApiError } from "@/lib/api/handler";
 import { requireTenantContext } from "@/lib/authorization/tenant";
 import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { createConnectionSchema } from "@/lib/validation/schemas";
-import {
-  createS3Connection,
-  listUserConnections,
-} from "@/modules/connections/connection.service";
+import { createS3Connection, listUserConnections } from "@/modules/connections/connection.service";
 
 export async function GET(request: Request) {
   try {

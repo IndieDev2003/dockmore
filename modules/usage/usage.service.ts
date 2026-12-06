@@ -151,10 +151,7 @@ export async function getWorkspaceUsageSummary(workspaceId: mongoose.Types.Objec
   };
 }
 
-export async function getWorkspaceUsageHistory(
-  workspaceId: mongoose.Types.ObjectId,
-  limit = 50,
-) {
+export async function getWorkspaceUsageHistory(workspaceId: mongoose.Types.ObjectId, limit = 50) {
   await connectDB();
   const docs = await UsageRecordModel.find({ workspaceId })
     .sort({ createdAt: -1 })

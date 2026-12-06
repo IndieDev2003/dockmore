@@ -41,7 +41,4 @@ BillingWebhookEventSchema.index({ provider: 1, eventId: 1 }, { unique: true });
 
 export const BillingWebhookEventModel: Model<BillingWebhookEventDocument> =
   mongoose.models.BillingWebhookEvent ||
-  mongoose.model<BillingWebhookEventDocument>(
-    "BillingWebhookEvent",
-    BillingWebhookEventSchema,
-  );
+  mongoose.model<BillingWebhookEventDocument>("BillingWebhookEvent", BillingWebhookEventSchema);

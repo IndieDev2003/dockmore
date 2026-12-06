@@ -8,10 +8,7 @@ import {
   updateUserConnection,
 } from "@/modules/connections/connection.service";
 
-export async function GET(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     await enforceApiRateLimit(request, "connections:get", ctx.workspaceIdStr);
@@ -23,10 +20,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     await enforceApiRateLimit(request, "connections:update", ctx.workspaceIdStr, {
@@ -51,10 +45,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     await enforceApiRateLimit(request, "connections:delete", ctx.workspaceIdStr, {

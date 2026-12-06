@@ -60,7 +60,9 @@ export default function PricingPage() {
                 <TableCell>DockMore subscription</TableCell>
               </TableRow>
               <TableRow>
-                <TableCell className="font-medium">Cross-cloud transfer workers &amp; indexing</TableCell>
+                <TableCell className="font-medium">
+                  Cross-cloud transfer workers &amp; indexing
+                </TableCell>
                 <TableCell>DockMore infrastructure</TableCell>
                 <TableCell>DockMore subscription (subject to plan limits)</TableCell>
               </TableRow>

@@ -14,10 +14,7 @@ import { listRecentFiles } from "@/modules/recent/recent.service";
 import { getWorkspaceUsageSummary } from "@/modules/usage/usage.service";
 import type { QuotaInfo } from "@/providers/contracts/storage-provider";
 
-export async function getDashboardSummary(
-  userId: string,
-  workspaceId: mongoose.Types.ObjectId,
-) {
+export async function getDashboardSummary(userId: string, workspaceId: mongoose.Types.ObjectId) {
   await connectDB();
 
   const [
@@ -109,9 +106,7 @@ export async function getDashboardSummary(
       activeConnections: connections.filter((c) => c.status === "active").length,
       unhealthyConnections: connections.filter(
         (c) =>
-          c.status === "error" ||
-          c.status === "expired" ||
-          c.status === "reauthorization_required",
+          c.status === "error" || c.status === "expired" || c.status === "reauthorization_required",
       ).length,
       totalIndexedFiles: indexedFileCount,
       totalIndexedBytes,

@@ -43,17 +43,16 @@ export async function recordActivity(input: RecordActivityInput): Promise<void> 
       resourceId: input.resourceId,
       resourceName: input.resourceName,
       status: input.status,
-      details: input.details ? (logger.redact(input.details) as Record<string, unknown>) : undefined,
+      details: input.details
+        ? (logger.redact(input.details) as Record<string, unknown>)
+        : undefined,
     });
   } catch (error) {
     logger.warn("Failed to persist activity log entry", { action: input.action, error });
   }
 }
 
-export async function listRecentActivity(
-  workspaceId: mongoose.Types.ObjectId,
-  limit = 20,
-) {
+export async function listRecentActivity(workspaceId: mongoose.Types.ObjectId, limit = 20) {
   await connectDB();
   const docs = await ActivityLogModel.find({ workspaceId })
     .sort({ createdAt: -1 })

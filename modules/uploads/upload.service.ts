@@ -4,10 +4,7 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import { UploadSessionModel } from "@/models/upload-session.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { resolveOwnedConnectionAdapter } from "@/modules/connections/connection.service";
-import {
-  checkEntitlement,
-  checkUsageLimit,
-} from "@/modules/entitlements/entitlement.service";
+import { checkEntitlement, checkUsageLimit } from "@/modules/entitlements/entitlement.service";
 import { recordRecentAccess, upsertFilesIntoCache } from "@/modules/files/file.service";
 import { recordUsage } from "@/modules/usage/usage.service";
 import type { CompletedPart, ProviderFile } from "@/providers/contracts/storage-provider";

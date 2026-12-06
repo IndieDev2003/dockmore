@@ -1,10 +1,7 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
 import { requireTenantContext } from "@/lib/authorization/tenant";
 import { enforceApiRateLimit } from "@/lib/security/rate-limit";
-import {
-  getConnectionSyncStatus,
-  runConnectionSync,
-} from "@/modules/indexing/indexing.service";
+import { getConnectionSyncStatus, runConnectionSync } from "@/modules/indexing/indexing.service";
 
 export async function GET(
   request: Request,

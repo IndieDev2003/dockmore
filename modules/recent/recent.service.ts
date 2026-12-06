@@ -33,9 +33,7 @@ export async function listRecentFiles(workspaceId: mongoose.Types.ObjectId, limi
         connectionName: conn?.name ?? "Unknown Storage",
         provider: conn?.provider ?? "s3",
         providerPreset:
-          typeof conn?.providerConfig?.preset === "string"
-            ? conn.providerConfig.preset
-            : undefined,
+          typeof conn?.providerConfig?.preset === "string" ? conn.providerConfig.preset : undefined,
         providerFileId: doc.providerFileId,
         name: doc.name,
         isFolder: doc.isFolder,

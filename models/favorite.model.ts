@@ -46,10 +46,7 @@ const FavoriteSchema = new Schema<FavoriteDocument>(
   },
 );
 
-FavoriteSchema.index(
-  { workspaceId: 1, connectionId: 1, providerFileId: 1 },
-  { unique: true },
-);
+FavoriteSchema.index({ workspaceId: 1, connectionId: 1, providerFileId: 1 }, { unique: true });
 
 export const FavoriteModel: Model<FavoriteDocument> =
   mongoose.models.Favorite || mongoose.model<FavoriteDocument>("Favorite", FavoriteSchema);

@@ -1,9 +1,6 @@
 import { type Job, Worker } from "bullmq";
 import { logger } from "@/lib/logger";
-import {
-  type BillingReconciliationPayload,
-  QUEUE_NAMES,
-} from "@/lib/queue/queues";
+import { type BillingReconciliationPayload, QUEUE_NAMES } from "@/lib/queue/queues";
 import type { RedisConnectionConfig } from "@/lib/queue/redis";
 import { reconcileExpiredSubscriptions } from "@/modules/billing/billing.service";
 

@@ -15,8 +15,12 @@ export default function PrivacyPage() {
       <h2 className="text-lg font-semibold text-foreground">Data We Process</h2>
       <ul className="list-disc pl-5 space-y-1.5">
         <li>Account identity and workspace membership (managed via Better Auth).</li>
-        <li>Encrypted cloud storage credentials and OAuth tokens (AES-256-GCM envelope encrypted).</li>
-        <li>Cached file metadata (file names, MIME types, sizes, folder references, timestamps).</li>
+        <li>
+          Encrypted cloud storage credentials and OAuth tokens (AES-256-GCM envelope encrypted).
+        </li>
+        <li>
+          Cached file metadata (file names, MIME types, sizes, folder references, timestamps).
+        </li>
         <li>Operational transfer records, usage metering counters, and subscription metadata.</li>
       </ul>
       <h2 className="text-lg font-semibold text-foreground">Data We Do Not Store</h2>
@@ -24,7 +28,9 @@ export default function PrivacyPage() {
         DockMore does not sell storage capacity, does not host copies of your files, and does not
         index full-text contents of private files by default.
       </p>
-      <h2 className="text-lg font-semibold text-foreground">Disconnection &amp; Account Deletion</h2>
+      <h2 className="text-lg font-semibold text-foreground">
+        Disconnection &amp; Account Deletion
+      </h2>
       <p>
         Disconnecting a storage provider or deleting your DockMore account removes DockMore
         credentials and metadata caches without deleting files inside your external cloud providers.

@@ -82,8 +82,14 @@ export default function FeaturesPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="text-sm text-muted-foreground space-y-1.5">
-            <p>&bull; Create folders, rename items, delete with confirmation &amp; bulk delete reporting</p>
-            <p>&bull; Direct presigned &amp; multipart uploads for S3/R2; secure server streaming for OAuth providers</p>
+            <p>
+              &bull; Create folders, rename items, delete with confirmation &amp; bulk delete
+              reporting
+            </p>
+            <p>
+              &bull; Direct presigned &amp; multipart uploads for S3/R2; secure server streaming for
+              OAuth providers
+            </p>
             <p>&bull; Inline preview for images, PDFs, text/code, audio, and video</p>
             <p>&bull; Workspace-scoped Favorites and Recent Files metadata</p>
           </CardContent>
@@ -99,8 +105,13 @@ export default function FeaturesPage() {
           <CardContent className="text-sm text-muted-foreground space-y-1.5">
             <p>&bull; Native copy when source &amp; destination share a connection</p>
             <p>&bull; Cross-cloud streaming with multipart destination uploads</p>
-            <p>&bull; Mandatory destination size/checksum verification before source deletion on Move</p>
-            <p>&bull; Idempotency keys, retries with exponential backoff, and safe partial-move recovery</p>
+            <p>
+              &bull; Mandatory destination size/checksum verification before source deletion on Move
+            </p>
+            <p>
+              &bull; Idempotency keys, retries with exponential backoff, and safe partial-move
+              recovery
+            </p>
           </CardContent>
         </Card>
       </div>

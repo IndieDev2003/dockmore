@@ -6,10 +6,7 @@ import { logger } from "@/lib/logger";
 import { enqueueSyncJob } from "@/lib/queue/queues";
 import { WebhookSubscriptionModel } from "@/models/webhook-subscription.model";
 
-export async function POST(
-  request: Request,
-  context: { params: Promise<{ provider: string }> },
-) {
+export async function POST(request: Request, context: { params: Promise<{ provider: string }> }) {
   try {
     const { provider } = await context.params;
     const expectedSecret = process.env.STORAGE_WEBHOOK_SECRET?.trim();

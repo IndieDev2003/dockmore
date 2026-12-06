@@ -16,10 +16,7 @@ import { ProviderError, ValidationError } from "@/lib/errors";
 
 const RAZORPAY_API_BASE = "https://api.razorpay.com/v1";
 
-function getRazorpayPlanId(
-  planCode: Exclude<PlanCode, "free">,
-  interval: BillingInterval,
-): string {
+function getRazorpayPlanId(planCode: Exclude<PlanCode, "free">, interval: BillingInterval): string {
   const keyMap: Record<string, string | undefined> = {
     "pro:monthly": process.env.RAZORPAY_PLAN_PRO_MONTHLY,
     "pro:yearly": process.env.RAZORPAY_PLAN_PRO_YEARLY,
@@ -43,10 +40,7 @@ export function verifyRazorpayWebhookSignature(
   if (!signatureHeader) {
     throw new ValidationError("Missing x-razorpay-signature header", undefined, "INVALID_WEBHOOK");
   }
-  const expected = crypto
-    .createHmac("sha256", webhookSecret)
-    .update(rawBody, "utf8")
-    .digest("hex");
+  const expected = crypto.createHmac("sha256", webhookSecret).update(rawBody, "utf8").digest("hex");
 
   const expectedBuf = Buffer.from(expected, "hex");
   let sigBuf: Buffer;
@@ -103,9 +97,7 @@ export class RazorpayBillingAdapter implements BillingProvider {
   public readonly provider = "razorpay" as const;
 
   isConfigured(): boolean {
-    return Boolean(
-      process.env.RAZORPAY_KEY_ID?.trim() && process.env.RAZORPAY_KEY_SECRET?.trim(),
-    );
+    return Boolean(process.env.RAZORPAY_KEY_ID?.trim() && process.env.RAZORPAY_KEY_SECRET?.trim());
   }
 
   private requireCredentials(): { keyId: string; keySecret: string } {
@@ -217,7 +209,7 @@ export class RazorpayBillingAdapter implements BillingProvider {
 
     const sub = (payload.payload?.subscription?.entity ?? {}) as Record<string, unknown>;
     const pay = (payload.payload?.payment?.entity ?? {}) as Record<string, unknown>;
-    const notes = ((sub.notes ?? pay.notes ?? {}) as Record<string, string | undefined>);
+    const notes = (sub.notes ?? pay.notes ?? {}) as Record<string, string | undefined>;
 
     const planCode =
       notes.planCode === "pro" || notes.planCode === "power" ? notes.planCode : undefined;
@@ -268,7 +260,11 @@ export class RazorpayBillingAdapter implements BillingProvider {
       };
     }
 
-    if (payload.event === "subscription.pending" || payload.event === "subscription.halted" || payload.event === "payment.failed") {
+    if (
+      payload.event === "subscription.pending" ||
+      payload.event === "subscription.halted" ||
+      payload.event === "payment.failed"
+    ) {
       const amountPaise = typeof pay.amount === "number" ? pay.amount : 0;
       const currency = typeof pay.currency === "string" ? pay.currency.toUpperCase() : "INR";
       return {

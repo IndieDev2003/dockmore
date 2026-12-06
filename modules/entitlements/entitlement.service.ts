@@ -56,9 +56,7 @@ export function getBillingPeriodBounds(
   }
 
   const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
-  const periodEnd = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0),
-  );
+  const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1, 0, 0, 0, 0));
   return { periodStart, periodEnd };
 }
 
@@ -176,7 +174,10 @@ export async function getUserEntitlements(
   };
 }
 
-export function isFeatureEnabled(entitlements: ResolvedEntitlements, feature: PlanFeatureKey): boolean {
+export function isFeatureEnabled(
+  entitlements: ResolvedEntitlements,
+  feature: PlanFeatureKey,
+): boolean {
   switch (feature) {
     case "searchEnabled":
       return entitlements.limits.searchEnabled;

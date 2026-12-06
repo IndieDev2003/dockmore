@@ -27,7 +27,9 @@ export interface PublicNotification {
   createdAt: string;
 }
 
-export async function createNotification(input: CreateNotificationInput): Promise<PublicNotification> {
+export async function createNotification(
+  input: CreateNotificationInput,
+): Promise<PublicNotification> {
   await connectDB();
   const doc = await NotificationModel.create({
     ownerId: input.ownerId,
@@ -71,10 +73,7 @@ export async function listWorkspaceNotifications(
   const boundedLimit = Math.min(Math.max(limit, 1), 100);
 
   const [docs, unreadCount] = await Promise.all([
-    NotificationModel.find({ workspaceId })
-      .sort({ createdAt: -1 })
-      .limit(boundedLimit)
-      .lean(),
+    NotificationModel.find({ workspaceId }).sort({ createdAt: -1 }).limit(boundedLimit).lean(),
     NotificationModel.countDocuments({ workspaceId, read: false }),
   ]);
 

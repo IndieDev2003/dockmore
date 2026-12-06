@@ -13,10 +13,7 @@ const fileTransferBodySchema = z.object({
   idempotencyKey: z.string().trim().min(1).max(128).optional(),
 });
 
-export async function POST(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     await enforceApiRateLimit(request, "transfers:create", ctx.workspaceIdStr, {

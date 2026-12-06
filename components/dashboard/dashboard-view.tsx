@@ -155,8 +155,14 @@ export function DashboardView() {
     );
   }
 
-  const { stats, onboardingCompleted, usageSummary, providerBreakdown, recentFiles, recentActivity } =
-    data;
+  const {
+    stats,
+    onboardingCompleted,
+    usageSummary,
+    providerBreakdown,
+    recentFiles,
+    recentActivity,
+  } = data;
 
   const connUsage = usageSummary.dockmoreUsage.find((u) => u.metric === "connections");
   const transferUsage = usageSummary.dockmoreUsage.find((u) => u.metric === "transfer_jobs");
@@ -232,7 +238,9 @@ export function DashboardView() {
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
             {stats.activeConnections} healthy
-            {stats.unhealthyConnections > 0 ? ` · ${stats.unhealthyConnections} need attention` : ""}
+            {stats.unhealthyConnections > 0
+              ? ` · ${stats.unhealthyConnections} need attention`
+              : ""}
           </CardContent>
         </Card>
 
@@ -418,7 +426,8 @@ export function DashboardView() {
 
                     <div className="flex items-center justify-between border-t pt-2.5 text-xs text-muted-foreground">
                       <span>
-                        {indexedFileCount.toLocaleString()} indexed files ({formatBytes(indexedBytes)})
+                        {indexedFileCount.toLocaleString()} indexed files (
+                        {formatBytes(indexedBytes)})
                       </span>
                       <span>
                         Synced{" "}

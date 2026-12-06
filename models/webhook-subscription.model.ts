@@ -59,7 +59,4 @@ WebhookSubscriptionSchema.index({ workspaceId: 1, status: 1 });
 
 export const WebhookSubscriptionModel: Model<WebhookSubscriptionDocument> =
   mongoose.models.WebhookSubscription ||
-  mongoose.model<WebhookSubscriptionDocument>(
-    "WebhookSubscription",
-    WebhookSubscriptionSchema,
-  );
+  mongoose.model<WebhookSubscriptionDocument>("WebhookSubscription", WebhookSubscriptionSchema);

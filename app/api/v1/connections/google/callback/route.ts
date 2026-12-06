@@ -77,6 +77,17 @@ export async function GET(request: Request) {
 
     return redirectWithStatus(appUrl, { connected: connection.id });
   } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "digest" in error &&
+      typeof (error as { digest?: unknown }).digest === "string" &&
+      ((error as { digest: string }).digest.startsWith("NEXT_") ||
+        (error as { digest: string }).digest === "DYNAMIC_SERVER_USAGE" ||
+        (error as { digest: string }).digest === "HANGING_PROMISE_REJECTION")
+    ) {
+      throw error;
+    }
     logger.error("Google Drive OAuth callback failed", { error });
     return redirectWithStatus(appUrl, { oauthError: "callback_failed" });
   }

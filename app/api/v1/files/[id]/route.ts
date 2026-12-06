@@ -3,16 +3,9 @@ import { requireTenantContext } from "@/lib/authorization/tenant";
 import { ValidationError } from "@/lib/errors";
 import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { renameItemSchema } from "@/lib/validation/schemas";
-import {
-  deleteItem,
-  getFileMetadata,
-  renameItem,
-} from "@/modules/files/file.service";
+import { deleteItem, getFileMetadata, renameItem } from "@/modules/files/file.service";
 
-export async function GET(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     await enforceApiRateLimit(request, "files:get", ctx.workspaceIdStr);
@@ -35,10 +28,7 @@ export async function GET(
   }
 }
 
-export async function PATCH(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     await enforceApiRateLimit(request, "files:rename", ctx.workspaceIdStr, {
@@ -63,10 +53,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     await enforceApiRateLimit(request, "files:delete", ctx.workspaceIdStr, {

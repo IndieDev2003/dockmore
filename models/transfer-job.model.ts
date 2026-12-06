@@ -71,7 +71,15 @@ const TransferJobSchema = new Schema<TransferJobDocument>(
     status: {
       type: String,
       required: true,
-      enum: ["queued", "preparing", "transferring", "verifying", "completed", "failed", "cancelled"],
+      enum: [
+        "queued",
+        "preparing",
+        "transferring",
+        "verifying",
+        "completed",
+        "failed",
+        "cancelled",
+      ],
       default: "queued",
       index: true,
     },
@@ -97,10 +105,7 @@ const TransferJobSchema = new Schema<TransferJobDocument>(
 );
 
 TransferJobSchema.index({ workspaceId: 1, status: 1, createdAt: -1 });
-TransferJobSchema.index(
-  { workspaceId: 1, idempotencyKey: 1 },
-  { unique: true, sparse: true },
-);
+TransferJobSchema.index({ workspaceId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
 
 export const TransferJobModel: Model<TransferJobDocument> =
   mongoose.models.TransferJob ||

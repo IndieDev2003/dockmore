@@ -108,9 +108,7 @@ export default function MarketingHomePage() {
       <section className="border-y bg-muted/25 py-14">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="mx-auto max-w-2xl text-center">
-            <h2 className="text-2xl font-semibold tracking-tight">
-              Transparent Data Ownership
-            </h2>
+            <h2 className="text-2xl font-semibold tracking-tight">Transparent Data Ownership</h2>
             <p className="mt-2 text-sm text-muted-foreground">
               Know exactly where your files live and what DockMore manages.
             </p>
@@ -193,7 +191,9 @@ export default function MarketingHomePage() {
                 <p>{plan.limits.monthlyTransferJobs.toLocaleString()} monthly transfer jobs</p>
                 <p>{plan.limits.maxFileOperations.toLocaleString()} monthly file operations</p>
                 <p>
-                  {plan.limits.advancedSearchEnabled ? "Advanced unified search" : "Basic unified search"}
+                  {plan.limits.advancedSearchEnabled
+                    ? "Advanced unified search"
+                    : "Basic unified search"}
                 </p>
                 <div className="pt-4">
                   <Button

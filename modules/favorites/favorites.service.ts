@@ -28,9 +28,7 @@ export async function listFavorites(workspaceId: mongoose.Types.ObjectId) {
         connectionName: conn?.name ?? "Unknown Storage",
         provider: conn?.provider ?? "s3",
         providerPreset:
-          typeof conn?.providerConfig?.preset === "string"
-            ? conn.providerConfig.preset
-            : undefined,
+          typeof conn?.providerConfig?.preset === "string" ? conn.providerConfig.preset : undefined,
         providerFileId: f.providerFileId,
         name: f.name,
         isFolder: f.isFolder,

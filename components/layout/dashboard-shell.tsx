@@ -41,7 +41,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -311,14 +317,11 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
   const notificationsQuery = useQuery({
     queryKey: ["notifications"],
     queryFn: () =>
-      apiFetch<{ notifications: NotificationItem[]; unreadCount: number }>(
-        "/api/v1/notifications",
-      ),
+      apiFetch<{ notifications: NotificationItem[]; unreadCount: number }>("/api/v1/notifications"),
   });
 
   const markReadMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiFetch(`/api/v1/notifications/${id}/read`, { method: "PATCH" }),
+    mutationFn: (id: string) => apiFetch(`/api/v1/notifications/${id}/read`, { method: "PATCH" }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
@@ -376,7 +379,12 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger
               render={
-                <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Open menu" />
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="md:hidden"
+                  aria-label="Open menu"
+                />
               }
             >
               <Menu className="size-4" />

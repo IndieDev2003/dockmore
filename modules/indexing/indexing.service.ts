@@ -7,10 +7,7 @@ import { StorageConnectionModel } from "@/models/storage-connection.model";
 import { SyncJobModel } from "@/models/sync-job.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { resolveOwnedConnectionAdapter } from "@/modules/connections/connection.service";
-import {
-  checkEntitlement,
-  checkUsageLimit,
-} from "@/modules/entitlements/entitlement.service";
+import { checkEntitlement, checkUsageLimit } from "@/modules/entitlements/entitlement.service";
 import { upsertFilesIntoCache } from "@/modules/files/file.service";
 import { recordUsage } from "@/modules/usage/usage.service";
 
@@ -77,9 +74,7 @@ export async function runConnectionSync(params: {
         const toUpsert = page.changes
           .filter((c) => !c.removed && c.file)
           .map((c) => c.file as NonNullable<typeof c.file>);
-        const toRemove = page.changes
-          .filter((c) => c.removed)
-          .map((c) => c.providerFileId);
+        const toRemove = page.changes.filter((c) => c.removed).map((c) => c.providerFileId);
 
         if (toUpsert.length > 0) {
           await upsertFilesIntoCache(params.userId, params.workspaceId, connection._id, toUpsert);

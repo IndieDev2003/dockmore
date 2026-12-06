@@ -31,7 +31,10 @@ export function PricingCards({ plans }: { plans: PlanDefinition[] }) {
             interval === "yearly" && price > 0 ? Math.round((price / 12) * 10) / 10 : price;
 
           return (
-            <Card key={plan.code} className={plan.code === "pro" ? "border-primary shadow-sm" : undefined}>
+            <Card
+              key={plan.code}
+              className={plan.code === "pro" ? "border-primary shadow-sm" : undefined}
+            >
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-xl">{plan.name}</CardTitle>

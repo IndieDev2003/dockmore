@@ -84,8 +84,7 @@ export async function checkRateLimit(
         await redis.expire(redisKey, config.windowSeconds);
       }
       const ttl = await redis.ttl(redisKey);
-      const resetAtSeconds =
-        Math.floor(Date.now() / 1000) + (ttl > 0 ? ttl : config.windowSeconds);
+      const resetAtSeconds = Math.floor(Date.now() / 1000) + (ttl > 0 ? ttl : config.windowSeconds);
       return {
         allowed: count <= config.limit,
         remaining: Math.max(0, config.limit - count),

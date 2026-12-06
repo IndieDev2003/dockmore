@@ -1,14 +1,8 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
 import { requireTenantContext } from "@/lib/authorization/tenant";
-import {
-  deleteUserTransferRecord,
-  getUserTransfer,
-} from "@/modules/transfers/transfer.service";
+import { deleteUserTransferRecord, getUserTransfer } from "@/modules/transfers/transfer.service";
 
-export async function GET(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     const { id } = await context.params;
@@ -19,10 +13,7 @@ export async function GET(
   }
 }
 
-export async function DELETE(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     const { id } = await context.params;

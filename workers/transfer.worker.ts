@@ -20,11 +20,7 @@ export function startTransferWorker(connection: RedisConnectionConfig) {
         attempt: job.attemptsMade + 1,
       });
 
-      await processTransferJobById(
-        job.data.transferJobId,
-        job.data.workspaceId,
-        job.data.ownerId,
-      );
+      await processTransferJobById(job.data.transferJobId, job.data.workspaceId, job.data.ownerId);
     },
     {
       connection,

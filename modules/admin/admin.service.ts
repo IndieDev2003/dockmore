@@ -177,7 +177,14 @@ export async function updateAdminPlan(params: {
   updates: Partial<
     Pick<
       PlanDefinition,
-      "name" | "description" | "active" | "monthlyPrice" | "yearlyPrice" | "currency" | "limits" | "features"
+      | "name"
+      | "description"
+      | "active"
+      | "monthlyPrice"
+      | "yearlyPrice"
+      | "currency"
+      | "limits"
+      | "features"
     >
   >;
 }): Promise<PlanDefinition> {

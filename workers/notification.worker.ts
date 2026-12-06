@@ -1,10 +1,7 @@
 import { type Job, Worker } from "bullmq";
 import mongoose from "mongoose";
 import { logger } from "@/lib/logger";
-import {
-  type NotificationQueuePayload,
-  QUEUE_NAMES,
-} from "@/lib/queue/queues";
+import { type NotificationQueuePayload, QUEUE_NAMES } from "@/lib/queue/queues";
 import type { RedisConnectionConfig } from "@/lib/queue/redis";
 import { createNotification } from "@/modules/notifications/notification.service";
 

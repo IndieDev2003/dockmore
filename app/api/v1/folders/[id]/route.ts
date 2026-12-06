@@ -4,10 +4,7 @@ import { ValidationError } from "@/lib/errors";
 import { renameItemSchema } from "@/lib/validation/schemas";
 import { deleteItem, renameItem } from "@/modules/files/file.service";
 
-export async function PATCH(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     const { id } = await context.params;
@@ -28,10 +25,7 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
-  request: Request,
-  context: { params: Promise<{ id: string }> },
-) {
+export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ctx = await requireTenantContext(request);
     const { id } = await context.params;
