@@ -1,0 +1,582 @@
+import type mongoose from "mongoose";
+import { connectDB } from "@/lib/db/mongoose";
+import { ValidationError } from "@/lib/errors";
+import type { ProviderType } from "@/lib/validation/schemas";
+import { FavoriteModel } from "@/models/favorite.model";
+import { FileCacheModel } from "@/models/file-cache.model";
+import { RecentFileModel } from "@/models/recent-file.model";
+import { StorageConnectionModel } from "@/models/storage-connection.model";
+import { recordActivity } from "@/modules/activity/activity.service";
+import { resolveOwnedConnectionAdapter } from "@/modules/connections/connection.service";
+import type { DownloadAccessResult, ProviderFile } from "@/providers/contracts/storage-provider";
+import { assertCapability } from "@/providers/registry";
+
+export interface ExplorerFileItem {
+  id: string; // composite "<connectionId>::<providerFileId>" for UI keys
+  connectionId: string;
+  connectionName: string;
+  provider: ProviderType;
+  providerPreset?: string;
+  providerFileId: string;
+  parentId?: string;
+  name: string;
+  mimeType?: string;
+  size?: number;
+  isFolder: boolean;
+  createdAt?: string;
+  modifiedAt?: string;
+  webUrl?: string;
+  thumbnailUrl?: string;
+  etag?: string;
+  checksum?: string;
+  isFavorite: boolean;
+  cachedAt?: string;
+}
+
+export async function upsertFilesIntoCache(
+  userId: string,
+  connectionId: mongoose.Types.ObjectId,
+  items: ProviderFile[],
+): Promise<void> {
+  if (items.length === 0) return;
+  const now = new Date();
+  const operations = items.map((item) => ({
+    updateOne: {
+      filter: { connectionId, providerFileId: item.providerFileId },
+      update: {
+        $set: {
+          userId,
+          connectionId,
+          providerFileId: item.providerFileId,
+          parentId: item.parentId,
+          name: item.name,
+          mimeType: item.mimeType,
+          size: item.size,
+          isFolder: item.isFolder,
+          providerCreatedAt: item.createdAt,
+          modifiedAt: item.modifiedAt,
+          webUrl: item.webUrl,
+          thumbnailUrl: item.thumbnailUrl,
+          etag: item.etag,
+          checksum: item.checksum,
+          trashed: Boolean(item.trashed),
+          cachedAt: now,
+        },
+      },
+      upsert: true,
+    },
+  }));
+
+  await FileCacheModel.bulkWrite(operations, { ordered: false });
+}
+
+export async function recordRecentAccess(params: {
+  userId: string;
+  connectionId: mongoose.Types.ObjectId;
+  file: Pick<
+    ProviderFile,
+    "providerFileId" | "name" | "isFolder" | "mimeType" | "size" | "parentId"
+  >;
+  action: "view" | "preview" | "download" | "upload" | "rename";
+}): Promise<void> {
+  await RecentFileModel.updateOne(
+    {
+      userId: params.userId,
+      connectionId: params.connectionId,
+      providerFileId: params.file.providerFileId,
+    },
+    {
+      $set: {
+        name: params.file.name,
+        isFolder: params.file.isFolder,
+        mimeType: params.file.mimeType,
+        size: params.file.size,
+        parentId: params.file.parentId,
+        action: params.action,
+        accessedAt: new Date(),
+      },
+    },
+    { upsert: true },
+  );
+}
+
+export async function listConnectionFiles(params: {
+  userId: string;
+  connectionId: string;
+  parentId?: string;
+  pageToken?: string;
+  pageSize?: number;
+}): Promise<{
+  items: ExplorerFileItem[];
+  nextPageToken?: string;
+  source: "live";
+  connection: {
+    id: string;
+    name: string;
+    provider: ProviderType;
+    capabilities: Record<string, boolean>;
+  };
+}> {
+  const { connection, adapter } = await resolveOwnedConnectionAdapter(
+    params.userId,
+    params.connectionId,
+  );
+
+  const result = await adapter.listFiles({
+    parentId: params.parentId,
+    pageToken: params.pageToken,
+    pageSize: params.pageSize ?? 100,
+  });
+
+  // Update metadata cache asynchronously/synchronously so Search and All Files stay fresh
+  await upsertFilesIntoCache(params.userId, connection._id, result.items);
+
+  const fileIds = result.items.map((item) => item.providerFileId);
+  const favorites = await FavoriteModel.find({
+    userId: params.userId,
+    connectionId: connection._id,
+    providerFileId: { $in: fileIds },
+  })
+    .select("providerFileId")
+    .lean();
+  const favSet = new Set(favorites.map((f) => f.providerFileId));
+
+  const connIdStr = connection._id.toString();
+  const preset =
+    typeof connection.providerConfig?.preset === "string"
+      ? connection.providerConfig.preset
+      : undefined;
+
+  const items: ExplorerFileItem[] = result.items.map((item) => ({
+    id: `${connIdStr}::${item.providerFileId}`,
+    connectionId: connIdStr,
+    connectionName: connection.name,
+    provider: connection.provider,
+    providerPreset: preset,
+    providerFileId: item.providerFileId,
+    parentId: item.parentId,
+    name: item.name,
+    mimeType: item.mimeType,
+    size: item.size,
+    isFolder: item.isFolder,
+    createdAt: item.createdAt?.toISOString(),
+    modifiedAt: item.modifiedAt?.toISOString(),
+    webUrl: item.webUrl,
+    thumbnailUrl: item.thumbnailUrl,
+    etag: item.etag,
+    checksum: item.checksum,
+    isFavorite: favSet.has(item.providerFileId),
+    cachedAt: new Date().toISOString(),
+  }));
+
+  return {
+    items,
+    nextPageToken: result.nextPageToken,
+    source: "live",
+    connection: {
+      id: connIdStr,
+      name: connection.name,
+      provider: connection.provider,
+      capabilities: connection.capabilities as unknown as Record<string, boolean>,
+    },
+  };
+}
+
+export async function listAllIndexedFiles(params: {
+  userId: string;
+  provider?: ProviderType;
+  type?: "all" | "folder" | "file";
+  sortBy?: "name" | "modifiedAt" | "size";
+  sortDir?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
+}): Promise<{
+  items: ExplorerFileItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  source: "indexed_cache";
+  lastCachedAt?: string;
+}> {
+  await connectDB();
+
+  const page = Math.max(params.page ?? 1, 1);
+  const pageSize = Math.min(Math.max(params.pageSize ?? 50, 1), 100);
+
+  const connectionFilter: Record<string, unknown> = {
+    userId: params.userId,
+    status: { $ne: "disconnected" },
+  };
+  if (params.provider) {
+    connectionFilter.provider = params.provider;
+  }
+
+  const connections = await StorageConnectionModel.find(connectionFilter).lean();
+  const connMap = new Map(connections.map((c) => [c._id.toString(), c]));
+  const connIds = connections.map((c) => c._id);
+
+  if (connIds.length === 0) {
+    return {
+      items: [],
+      total: 0,
+      page,
+      pageSize,
+      source: "indexed_cache",
+    };
+  }
+
+  const query: Record<string, unknown> = {
+    userId: params.userId,
+    connectionId: { $in: connIds },
+    trashed: false,
+  };
+
+  if (params.type === "folder") {
+    query.isFolder = true;
+  } else if (params.type === "file") {
+    query.isFolder = false;
+  }
+
+  const sortField = params.sortBy ?? "modifiedAt";
+  const sortDir = params.sortDir === "asc" ? 1 : -1;
+  const sortSpec: Record<string, 1 | -1> = {
+    isFolder: -1,
+    [sortField]: sortDir,
+  };
+
+  const [docs, total, latestDoc] = await Promise.all([
+    FileCacheModel.find(query)
+      .sort(sortSpec)
+      .skip((page - 1) * pageSize)
+      .limit(pageSize)
+      .lean(),
+    FileCacheModel.countDocuments(query),
+    FileCacheModel.findOne({ userId: params.userId, connectionId: { $in: connIds } })
+      .sort({ cachedAt: -1 })
+      .select("cachedAt")
+      .lean(),
+  ]);
+
+  const favDocs = await FavoriteModel.find({
+    userId: params.userId,
+    connectionId: { $in: connIds },
+  })
+    .select("connectionId providerFileId")
+    .lean();
+  const favKeySet = new Set(
+    favDocs.map((f) => `${f.connectionId.toString()}::${f.providerFileId}`),
+  );
+
+  const items: ExplorerFileItem[] = docs.map((doc) => {
+    const connIdStr = doc.connectionId.toString();
+    const conn = connMap.get(connIdStr);
+    const preset =
+      typeof conn?.providerConfig?.preset === "string" ? conn.providerConfig.preset : undefined;
+    const compositeId = `${connIdStr}::${doc.providerFileId}`;
+
+    return {
+      id: compositeId,
+      connectionId: connIdStr,
+      connectionName: conn?.name ?? "Unknown Storage",
+      provider: conn?.provider ?? "s3",
+      providerPreset: preset,
+      providerFileId: doc.providerFileId,
+      parentId: doc.parentId,
+      name: doc.name,
+      mimeType: doc.mimeType,
+      size: doc.size,
+      isFolder: doc.isFolder,
+      createdAt: doc.providerCreatedAt?.toISOString(),
+      modifiedAt: doc.modifiedAt?.toISOString(),
+      webUrl: doc.webUrl,
+      thumbnailUrl: doc.thumbnailUrl,
+      etag: doc.etag,
+      checksum: doc.checksum,
+      isFavorite: favKeySet.has(compositeId),
+      cachedAt: doc.cachedAt?.toISOString(),
+    };
+  });
+
+  return {
+    items,
+    total,
+    page,
+    pageSize,
+    source: "indexed_cache",
+    lastCachedAt: latestDoc?.cachedAt?.toISOString(),
+  };
+}
+
+export async function getFileMetadata(params: {
+  userId: string;
+  connectionId: string;
+  providerFileId: string;
+}): Promise<ExplorerFileItem> {
+  const { connection, adapter } = await resolveOwnedConnectionAdapter(
+    params.userId,
+    params.connectionId,
+  );
+  const meta = await adapter.getMetadata(params.providerFileId);
+  await upsertFilesIntoCache(params.userId, connection._id, [meta]);
+
+  const fav = await FavoriteModel.exists({
+    userId: params.userId,
+    connectionId: connection._id,
+    providerFileId: meta.providerFileId,
+  });
+
+  const connIdStr = connection._id.toString();
+  const preset =
+    typeof connection.providerConfig?.preset === "string"
+      ? connection.providerConfig.preset
+      : undefined;
+
+  return {
+    id: `${connIdStr}::${meta.providerFileId}`,
+    connectionId: connIdStr,
+    connectionName: connection.name,
+    provider: connection.provider,
+    providerPreset: preset,
+    providerFileId: meta.providerFileId,
+    parentId: meta.parentId,
+    name: meta.name,
+    mimeType: meta.mimeType,
+    size: meta.size,
+    isFolder: meta.isFolder,
+    createdAt: meta.createdAt?.toISOString(),
+    modifiedAt: meta.modifiedAt?.toISOString(),
+    webUrl: meta.webUrl,
+    thumbnailUrl: meta.thumbnailUrl,
+    etag: meta.etag,
+    checksum: meta.checksum,
+    isFavorite: Boolean(fav),
+    cachedAt: new Date().toISOString(),
+  };
+}
+
+export async function getFileDownload(params: {
+  userId: string;
+  connectionId: string;
+  providerFileId: string;
+  inline?: boolean;
+}): Promise<{ access: DownloadAccessResult; metadata: ProviderFile }> {
+  const { connection, adapter } = await resolveOwnedConnectionAdapter(
+    params.userId,
+    params.connectionId,
+  );
+  const metadata = await adapter.getMetadata(params.providerFileId);
+  if (metadata.isFolder) {
+    throw new ValidationError("Folders cannot be downloaded directly");
+  }
+
+  const access = await adapter.getDownloadAccess(params.providerFileId, params.inline);
+
+  await recordRecentAccess({
+    userId: params.userId,
+    connectionId: connection._id,
+    file: metadata,
+    action: params.inline ? "preview" : "download",
+  });
+
+  await recordActivity({
+    userId: params.userId,
+    connectionId: connection._id,
+    action: params.inline ? "file.preview" : "file.download",
+    resourceType: "file",
+    resourceId: metadata.providerFileId,
+    resourceName: metadata.name,
+    status: "success",
+  });
+
+  return { access, metadata };
+}
+
+export async function createFolder(params: {
+  userId: string;
+  connectionId: string;
+  parentId?: string;
+  name: string;
+}): Promise<ProviderFile> {
+  const { connection, adapter } = await resolveOwnedConnectionAdapter(
+    params.userId,
+    params.connectionId,
+  );
+  assertCapability(adapter.capabilities, "supportsFolders", "creating folders");
+
+  const folder = await adapter.createFolder(params.name, params.parentId);
+  await upsertFilesIntoCache(params.userId, connection._id, [folder]);
+
+  await recordActivity({
+    userId: params.userId,
+    connectionId: connection._id,
+    action: "folder.create",
+    resourceType: "folder",
+    resourceId: folder.providerFileId,
+    resourceName: folder.name,
+    status: "success",
+  });
+
+  return folder;
+}
+
+export async function renameItem(params: {
+  userId: string;
+  connectionId: string;
+  providerFileId: string;
+  newName: string;
+}): Promise<ProviderFile> {
+  const { connection, adapter } = await resolveOwnedConnectionAdapter(
+    params.userId,
+    params.connectionId,
+  );
+
+  const renamed = await adapter.renameItem(params.providerFileId, params.newName);
+
+  // Sync cache, favorites, and recent references if providerFileId changed (e.g., S3 keys)
+  if (renamed.providerFileId !== params.providerFileId) {
+    await FileCacheModel.deleteOne({
+      userId: params.userId,
+      connectionId: connection._id,
+      providerFileId: params.providerFileId,
+    });
+  }
+  await upsertFilesIntoCache(params.userId, connection._id, [renamed]);
+
+  await Promise.all([
+    FavoriteModel.updateOne(
+      {
+        userId: params.userId,
+        connectionId: connection._id,
+        providerFileId: params.providerFileId,
+      },
+      {
+        $set: {
+          providerFileId: renamed.providerFileId,
+          name: renamed.name,
+        },
+      },
+    ),
+    recordRecentAccess({
+      userId: params.userId,
+      connectionId: connection._id,
+      file: renamed,
+      action: "rename",
+    }),
+  ]);
+
+  await recordActivity({
+    userId: params.userId,
+    connectionId: connection._id,
+    action: renamed.isFolder ? "folder.rename" : "file.rename",
+    resourceType: renamed.isFolder ? "folder" : "file",
+    resourceId: renamed.providerFileId,
+    resourceName: renamed.name,
+    status: "success",
+    details: { previousId: params.providerFileId },
+  });
+
+  return renamed;
+}
+
+export async function deleteItem(params: {
+  userId: string;
+  connectionId: string;
+  providerFileId: string;
+}): Promise<void> {
+  const { connection, adapter } = await resolveOwnedConnectionAdapter(
+    params.userId,
+    params.connectionId,
+  );
+
+  let itemName = params.providerFileId;
+  let isFolder = params.providerFileId.endsWith("/");
+  try {
+    const meta = await adapter.getMetadata(params.providerFileId);
+    itemName = meta.name;
+    isFolder = meta.isFolder;
+  } catch {
+    // Proceed with delete attempt even if metadata lookup fails
+  }
+
+  await adapter.deleteItem(params.providerFileId);
+
+  const cacheFilter: Record<string, unknown> = {
+    userId: params.userId,
+    connectionId: connection._id,
+  };
+  if (isFolder && connection.provider === "s3") {
+    const escapedPrefix = params.providerFileId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    cacheFilter.providerFileId = { $regex: `^${escapedPrefix}` };
+  } else {
+    cacheFilter.providerFileId = params.providerFileId;
+  }
+
+  await Promise.all([
+    FileCacheModel.deleteMany(cacheFilter),
+    FavoriteModel.deleteMany({
+      userId: params.userId,
+      connectionId: connection._id,
+      providerFileId: params.providerFileId,
+    }),
+    RecentFileModel.deleteMany({
+      userId: params.userId,
+      connectionId: connection._id,
+      providerFileId: params.providerFileId,
+    }),
+  ]);
+
+  await recordActivity({
+    userId: params.userId,
+    connectionId: connection._id,
+    action: isFolder ? "folder.delete" : "file.delete",
+    resourceType: isFolder ? "folder" : "file",
+    resourceId: params.providerFileId,
+    resourceName: itemName,
+    status: "success",
+  });
+}
+
+export async function bulkDeleteItems(params: {
+  userId: string;
+  items: Array<{ connectionId: string; providerFileId: string }>;
+}): Promise<{
+  results: Array<{
+    connectionId: string;
+    providerFileId: string;
+    ok: boolean;
+    error?: string;
+  }>;
+  succeeded: number;
+  failed: number;
+}> {
+  const results: Array<{
+    connectionId: string;
+    providerFileId: string;
+    ok: boolean;
+    error?: string;
+  }> = [];
+
+  for (const item of params.items) {
+    try {
+      await deleteItem({
+        userId: params.userId,
+        connectionId: item.connectionId,
+        providerFileId: item.providerFileId,
+      });
+      results.push({ ...item, ok: true });
+    } catch (error) {
+      results.push({
+        ...item,
+        ok: false,
+        error: error instanceof Error ? error.message : "Delete failed",
+      });
+    }
+  }
+
+  const succeeded = results.filter((r) => r.ok).length;
+  return {
+    results,
+    succeeded,
+    failed: results.length - succeeded,
+  };
+}

@@ -1,0 +1,5 @@
+# Replace :80 with your production domain (e.g. dockmore.example.com) for automatic HTTPS via Let's Encrypt.
+:80 {
+  encode zstd gzip
+  reverse_proxy web:3000
+}

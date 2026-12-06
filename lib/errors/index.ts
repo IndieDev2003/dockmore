@@ -158,7 +158,11 @@ export class NetworkError extends AppError {
 }
 
 export class TransferError extends AppError {
-  constructor(message = "File transfer failed", details?: Record<string, unknown>, cause?: unknown) {
+  constructor(
+    message = "File transfer failed",
+    details?: Record<string, unknown>,
+    cause?: unknown,
+  ) {
     super({
       code: "TRANSFER_ERROR",
       message,

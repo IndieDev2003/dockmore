@@ -8,8 +8,15 @@ export type S3Preset = (typeof S3_PRESETS)[number];
 
 export const providerTypeSchema = z.enum(PROVIDER_TYPES);
 
-// eslint-disable-next-line no-control-regex
-const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
+function hasControlCharacters(val: string): boolean {
+  for (let i = 0; i < val.length; i += 1) {
+    const code = val.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export const safeNameSchema = z
   .string()
@@ -22,7 +29,7 @@ export const safeNameSchema = z
   .refine((val) => !val.includes("/") && !val.includes("\\"), {
     message: "Name cannot contain path separators ('/' or '\\')",
   })
-  .refine((val) => !CONTROL_CHARS_RE.test(val), {
+  .refine((val) => !hasControlCharacters(val), {
     message: "Name contains invalid control characters",
   });
 
@@ -108,7 +115,10 @@ export const searchQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   connectionId: z.string().trim().optional(),
   provider: providerTypeSchema.optional(),
-  type: z.enum(["all", "folder", "image", "pdf", "text", "audio", "video", "other"]).optional().default("all"),
+  type: z
+    .enum(["all", "folder", "image", "pdf", "text", "audio", "video", "other"])
+    .optional()
+    .default("all"),
   minSize: z.coerce.number().int().nonnegative().optional(),
   maxSize: z.coerce.number().int().nonnegative().optional(),
   modifiedAfter: z.string().datetime().optional(),

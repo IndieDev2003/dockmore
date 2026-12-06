@@ -54,7 +54,9 @@ function getMasterKeyMap(): { activeVersion: string; keys: Map<string, Buffer> }
       throw new InternalError("Invalid CREDENTIAL_ENCRYPTION_KEYS JSON", error);
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      throw new InternalError("CREDENTIAL_ENCRYPTION_KEYS must be a JSON object mapping versions to keys");
+      throw new InternalError(
+        "CREDENTIAL_ENCRYPTION_KEYS must be a JSON object mapping versions to keys",
+      );
     }
     for (const [version, keyStr] of Object.entries(parsed as Record<string, unknown>)) {
       if (typeof keyStr === "string" && keyStr.trim().length > 0) {
@@ -77,7 +79,11 @@ function getMasterKeyMap(): { activeVersion: string; keys: Map<string, Buffer> }
   return { activeVersion, keys };
 }
 
-function encryptWithKey(key: Buffer, plaintext: Buffer, aad: Buffer): {
+function encryptWithKey(
+  key: Buffer,
+  plaintext: Buffer,
+  aad: Buffer,
+): {
   iv: string;
   tag: string;
   data: string;
@@ -105,7 +111,11 @@ function decryptWithKey(
   const data = Buffer.from(block.data, "base64");
 
   if (iv.length !== IV_LENGTH || tag.length !== 16) {
-    throw new ValidationError("Malformed encrypted credential payload", undefined, "INVALID_CIPHERTEXT");
+    throw new ValidationError(
+      "Malformed encrypted credential payload",
+      undefined,
+      "INVALID_CIPHERTEXT",
+    );
   }
 
   const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
@@ -156,7 +166,11 @@ export function decryptCredentials<T extends Record<string, unknown>>(
   try {
     envelope = JSON.parse(encryptedPayload) as EncryptedEnvelope;
   } catch (error) {
-    throw new ValidationError("Invalid encrypted credential format", undefined, "INVALID_CIPHERTEXT");
+    throw new ValidationError(
+      "Invalid encrypted credential format",
+      undefined,
+      "INVALID_CIPHERTEXT",
+    );
   }
 
   if (
@@ -167,15 +181,17 @@ export function decryptCredentials<T extends Record<string, unknown>>(
     !envelope.wrappedDek ||
     !envelope.payload
   ) {
-    throw new ValidationError("Unsupported encrypted credential envelope", undefined, "INVALID_CIPHERTEXT");
+    throw new ValidationError(
+      "Unsupported encrypted credential envelope",
+      undefined,
+      "INVALID_CIPHERTEXT",
+    );
   }
 
   const { keys } = getMasterKeyMap();
   const kek = keys.get(envelope.keyVersion);
   if (!kek) {
-    throw new InternalError(
-      `Decryption key version "${envelope.keyVersion}" is not configured`,
-    );
+    throw new InternalError(`Decryption key version "${envelope.keyVersion}" is not configured`);
   }
 
   let dek: Buffer | null = null;
@@ -185,11 +201,7 @@ export function decryptCredentials<T extends Record<string, unknown>>(
       envelope.wrappedDek,
       Buffer.from(`dockmore:dek:${envelope.keyVersion}:${aadContext}`, "utf8"),
     );
-    const plaintext = decryptWithKey(
-      dek,
-      envelope.payload,
-      Buffer.from(aadContext, "utf8"),
-    );
+    const plaintext = decryptWithKey(dek, envelope.payload, Buffer.from(aadContext, "utf8"));
     return JSON.parse(plaintext.toString("utf8")) as T;
   } catch (error) {
     if (error instanceof ValidationError || error instanceof InternalError) {

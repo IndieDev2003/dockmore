@@ -61,7 +61,15 @@ const TransferJobSchema = new Schema<TransferJobDocument>(
     status: {
       type: String,
       required: true,
-      enum: ["queued", "preparing", "transferring", "verifying", "completed", "failed", "cancelled"],
+      enum: [
+        "queued",
+        "preparing",
+        "transferring",
+        "verifying",
+        "completed",
+        "failed",
+        "cancelled",
+      ],
       default: "queued",
       index: true,
     },

@@ -1,0 +1,684 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cloud,
+  ExternalLink,
+  FolderOpen,
+  HardDrive,
+  Loader2,
+  Pencil,
+  PlugZap,
+  Plus,
+  RefreshCw,
+  Shield,
+  Trash2,
+} from "lucide-react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { type FormEvent, useEffect, useState } from "react";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiFetch } from "@/lib/api/client";
+import { formatRelativeDate, getProviderLabel } from "@/lib/utils/format";
+
+interface ConnectionItem {
+  id: string;
+  provider: string;
+  name: string;
+  status: "active" | "expired" | "error" | "disconnected";
+  authType: "credentials" | "oauth";
+  providerConfig: {
+    endpoint?: string;
+    region?: string;
+    bucket?: string;
+    forcePathStyle?: boolean;
+    preset?: "aws_s3" | "cloudflare_r2" | "custom_s3";
+    email?: string;
+    scope?: string;
+  };
+  capabilities: Record<string, boolean>;
+  lastVerifiedAt?: string;
+  lastSyncedAt?: string;
+  lastError?: string;
+  createdAt: string;
+}
+
+interface ProviderCatalogItem {
+  id: string;
+  provider: string;
+  preset?: "aws_s3" | "cloudflare_r2" | "custom_s3";
+  name: string;
+  description: string;
+  authType: "credentials" | "oauth";
+  status: "available" | "coming_soon";
+  configured: boolean;
+}
+
+const PRESET_DEFAULTS: Record<
+  "cloudflare_r2" | "aws_s3" | "custom_s3",
+  { endpointPlaceholder: string; regionDefault: string; forcePathStyle: boolean }
+> = {
+  cloudflare_r2: {
+    endpointPlaceholder: "https://<account-id>.r2.cloudflarestorage.com",
+    regionDefault: "auto",
+    forcePathStyle: false,
+  },
+  aws_s3: {
+    endpointPlaceholder: "https://s3.us-east-1.amazonaws.com",
+    regionDefault: "us-east-1",
+    forcePathStyle: false,
+  },
+  custom_s3: {
+    endpointPlaceholder: "https://s3.us-west-004.backblazeb2.com",
+    regionDefault: "us-east-1",
+    forcePathStyle: true,
+  },
+};
+
+export function ConnectionsView() {
+  const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
+
+  const [s3DialogOpen, setS3DialogOpen] = useState(false);
+  const [s3Preset, setS3Preset] = useState<"cloudflare_r2" | "aws_s3" | "custom_s3">(
+    "cloudflare_r2",
+  );
+  const [connName, setConnName] = useState("");
+  const [endpoint, setEndpoint] = useState("");
+  const [region, setRegion] = useState("auto");
+  const [bucket, setBucket] = useState("");
+  const [accessKeyId, setAccessKeyId] = useState("");
+  const [secretAccessKey, setSecretAccessKey] = useState("");
+  const [forcePathStyle, setForcePathStyle] = useState(false);
+
+  const [renameTarget, setRenameTarget] = useState<ConnectionItem | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [disconnectTarget, setDisconnectTarget] = useState<ConnectionItem | null>(null);
+
+  useEffect(() => {
+    const connected = searchParams.get("connected");
+    const oauthError = searchParams.get("oauthError");
+    if (connected) {
+      toast.success("Google Drive account connected successfully.");
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+    } else if (oauthError) {
+      toast.error(`Google Drive connection failed (${oauthError}).`);
+    }
+  }, [searchParams, queryClient]);
+
+  const connectionsQuery = useQuery({
+    queryKey: ["connections"],
+    queryFn: () => apiFetch<{ connections: ConnectionItem[] }>("/api/v1/connections"),
+  });
+
+  const providersQuery = useQuery({
+    queryKey: ["providers"],
+    queryFn: () => apiFetch<{ providers: ProviderCatalogItem[] }>("/api/v1/connections/providers"),
+  });
+
+  const createS3Mutation = useMutation({
+    mutationFn: () =>
+      apiFetch<{ connection: ConnectionItem }>("/api/v1/connections", {
+        method: "POST",
+        body: JSON.stringify({
+          provider: "s3",
+          name: connName.trim(),
+          config: {
+            preset: s3Preset,
+            endpoint: endpoint.trim(),
+            region: region.trim(),
+            bucket: bucket.trim(),
+            accessKeyId: accessKeyId.trim(),
+            secretAccessKey: secretAccessKey.trim(),
+            forcePathStyle,
+          },
+        }),
+      }),
+    onSuccess: (data) => {
+      toast.success(`Connected "${data.connection.name}"`);
+      setS3DialogOpen(false);
+      resetS3Form();
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Failed to connect S3 storage");
+    },
+  });
+
+  const testMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ testResult: { message: string } }>(`/api/v1/connections/${id}/test`, {
+        method: "POST",
+      }),
+    onSuccess: (res) => {
+      toast.success(res.testResult.message);
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Connection test failed");
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+    },
+  });
+
+  const syncMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ filesProcessed: number }>(`/api/v1/sync/${id}`, {
+        method: "POST",
+      }),
+    onSuccess: (res) => {
+      toast.success(`Indexed ${res.filesProcessed.toLocaleString()} items`);
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Metadata sync failed");
+    },
+  });
+
+  const renameMutation = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      apiFetch(`/api/v1/connections/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ name }),
+      }),
+    onSuccess: () => {
+      toast.success("Connection renamed");
+      setRenameTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Failed to rename connection");
+    },
+  });
+
+  const disconnectMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/v1/connections/${id}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      toast.success("Connection disconnected. Your cloud files were not modified.");
+      setDisconnectTarget(null);
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Failed to disconnect storage");
+    },
+  });
+
+  function resetS3Form() {
+    setConnName("");
+    setEndpoint("");
+    setBucket("");
+    setAccessKeyId("");
+    setSecretAccessKey("");
+  }
+
+  function openS3Modal(preset: "cloudflare_r2" | "aws_s3" | "custom_s3") {
+    const defaults = PRESET_DEFAULTS[preset];
+    setS3Preset(preset);
+    setRegion(defaults.regionDefault);
+    setForcePathStyle(defaults.forcePathStyle);
+    resetS3Form();
+    setS3DialogOpen(true);
+  }
+
+  function handleS3Submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    createS3Mutation.mutate();
+  }
+
+  const connections = connectionsQuery.data?.connections ?? [];
+  const providers = providersQuery.data?.providers ?? [];
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Storage Connections</h1>
+          <p className="text-sm text-muted-foreground">
+            Connect your cloud storage accounts. Credentials are encrypted with AES-256-GCM on the
+            server and never sent to the browser.
+          </p>
+        </div>
+        <Button size="sm" onClick={() => openS3Modal("cloudflare_r2")}>
+          <Plus className="size-4" />
+          Connect S3 / R2
+        </Button>
+      </div>
+
+      {/* Connected accounts */}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+          Connected Accounts ({connections.length})
+        </h2>
+
+        {connectionsQuery.isLoading ? (
+          <div className="grid gap-4 md:grid-cols-2">
+            <Skeleton className="h-44 rounded-xl" />
+            <Skeleton className="h-44 rounded-xl" />
+          </div>
+        ) : connectionsQuery.isError ? (
+          <Card>
+            <CardContent className="flex items-center justify-between py-6">
+              <div className="flex items-center gap-2 text-sm text-destructive">
+                <AlertTriangle className="size-4" />
+                Failed to load storage connections.
+              </div>
+              <Button variant="outline" size="sm" onClick={() => connectionsQuery.refetch()}>
+                Retry
+              </Button>
+            </CardContent>
+          </Card>
+        ) : connections.length === 0 ? (
+          <Card className="border-dashed">
+            <CardContent className="flex flex-col items-center py-10 text-center">
+              <HardDrive className="mb-2 size-8 text-muted-foreground" />
+              <p className="text-sm font-medium">No connected storage accounts yet</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Pick a provider below to connect your first bucket or drive.
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {connections.map((conn) => {
+              const supportedCaps = Object.entries(conn.capabilities)
+                .filter(([, supported]) => supported)
+                .map(([key]) => key.replace(/^supports/, ""));
+
+              return (
+                <Card key={conn.id}>
+                  <CardHeader className="pb-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <CardTitle className="truncate text-base">{conn.name}</CardTitle>
+                        <CardDescription className="truncate">
+                          {getProviderLabel(conn.provider, conn.providerConfig.preset)}
+                          {conn.providerConfig.bucket
+                            ? ` · Bucket: ${conn.providerConfig.bucket}`
+                            : conn.providerConfig.email
+                              ? ` · ${conn.providerConfig.email}`
+                              : ""}
+                        </CardDescription>
+                      </div>
+                      <Badge
+                        variant={
+                          conn.status === "active"
+                            ? "secondary"
+                            : conn.status === "expired"
+                              ? "outline"
+                              : "destructive"
+                        }
+                      >
+                        {conn.status}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {conn.lastError && (
+                      <div className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
+                        {conn.lastError}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {supportedCaps.slice(0, 6).map((cap) => (
+                        <Badge key={cap} variant="outline" className="text-[11px] font-normal">
+                          {cap}
+                        </Badge>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span>
+                        Verified:{" "}
+                        {conn.lastVerifiedAt ? formatRelativeDate(conn.lastVerifiedAt) : "never"}
+                      </span>
+                      <span>
+                        Indexed:{" "}
+                        {conn.lastSyncedAt ? formatRelativeDate(conn.lastSyncedAt) : "not yet"}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Shield className="size-3" />
+                        {conn.authType === "oauth" ? "OAuth 2.0" : "Encrypted keys"}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 border-t pt-3">
+                      <Button
+                        size="xs"
+                        render={
+                          <Link href={`/explorer?connectionId=${encodeURIComponent(conn.id)}`} />
+                        }
+                      >
+                        <FolderOpen className="size-3.5" />
+                        Browse
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => testMutation.mutate(conn.id)}
+                        disabled={testMutation.isPending && testMutation.variables === conn.id}
+                      >
+                        {testMutation.isPending && testMutation.variables === conn.id ? (
+                          <Loader2 className="size-3.5 animate-spin" />
+                        ) : (
+                          <PlugZap className="size-3.5" />
+                        )}
+                        Test
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => syncMutation.mutate(conn.id)}
+                        disabled={syncMutation.isPending && syncMutation.variables === conn.id}
+                      >
+                        <RefreshCw
+                          className={`size-3.5 ${
+                            syncMutation.isPending && syncMutation.variables === conn.id
+                              ? "animate-spin"
+                              : ""
+                          }`}
+                        />
+                        Sync Index
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => {
+                          setRenameTarget(conn);
+                          setRenameValue(conn.name);
+                        }}
+                      >
+                        <Pencil className="size-3.5" />
+                        Rename
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="ml-auto text-destructive hover:text-destructive"
+                        onClick={() => setDisconnectTarget(conn)}
+                      >
+                        <Trash2 className="size-3.5" />
+                        Disconnect
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Available providers catalog */}
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+          Add a Storage Provider
+        </h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {providers.map((p) => (
+            <Card key={p.id} className={p.status === "coming_soon" ? "opacity-70" : undefined}>
+              <CardHeader className="pb-2">
+                <div className="flex items-center justify-between gap-2">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Cloud className="size-4" />
+                    {p.name}
+                  </CardTitle>
+                  {p.status === "coming_soon" ? (
+                    <Badge variant="outline">Planned</Badge>
+                  ) : (
+                    <Badge variant="secondary">
+                      <CheckCircle2 className="mr-1 size-3" />
+                      Ready
+                    </Badge>
+                  )}
+                </div>
+                <CardDescription>{p.description}</CardDescription>
+              </CardHeader>
+              <CardContent className="pt-2">
+                {p.status === "coming_soon" ? (
+                  <Button variant="outline" size="sm" disabled className="w-full">
+                    Coming in future release
+                  </Button>
+                ) : p.provider === "s3" ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    onClick={() => openS3Modal(p.preset ?? "custom_s3")}
+                  >
+                    <Plus className="size-4" />
+                    Connect {p.name}
+                  </Button>
+                ) : p.provider === "google_drive" ? (
+                  p.configured ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full"
+                      render={<a href="/api/v1/connections/google/authorize" />}
+                    >
+                      <ExternalLink className="size-4" />
+                      Connect with Google OAuth
+                    </Button>
+                  ) : (
+                    <div className="space-y-2">
+                      <Button variant="outline" size="sm" className="w-full" disabled>
+                        OAuth Not Configured
+                      </Button>
+                      <p className="text-[11px] text-muted-foreground">
+                        Set <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in
+                        server environment to enable Google Drive OAuth.
+                      </p>
+                    </div>
+                  )
+                ) : null}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </section>
+
+      {/* Connect S3 Modal */}
+      <Dialog open={s3DialogOpen} onOpenChange={setS3DialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Connect {getProviderLabel("s3", s3Preset)}</DialogTitle>
+            <DialogDescription>
+              DockMore verifies your bucket connection and stores credentials using AES-256-GCM
+              envelope encryption.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleS3Submit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="s3-name">Connection Name</Label>
+              <Input
+                id="s3-name"
+                placeholder="e.g., Personal Media R2"
+                value={connName}
+                onChange={(e) => setConnName(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="s3-bucket">Bucket Name</Label>
+                <Input
+                  id="s3-bucket"
+                  placeholder="my-storage-bucket"
+                  value={bucket}
+                  onChange={(e) => setBucket(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="s3-region">Region</Label>
+                <Input
+                  id="s3-region"
+                  placeholder="auto"
+                  value={region}
+                  onChange={(e) => setRegion(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="s3-endpoint">Endpoint URL</Label>
+              <Input
+                id="s3-endpoint"
+                type="url"
+                placeholder={PRESET_DEFAULTS[s3Preset].endpointPlaceholder}
+                value={endpoint}
+                onChange={(e) => setEndpoint(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="s3-access-key">Access Key ID</Label>
+                <Input
+                  id="s3-access-key"
+                  autoComplete="off"
+                  value={accessKeyId}
+                  onChange={(e) => setAccessKeyId(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="s3-secret-key">Secret Access Key</Label>
+                <Input
+                  id="s3-secret-key"
+                  type="password"
+                  autoComplete="off"
+                  value={secretAccessKey}
+                  onChange={(e) => setSecretAccessKey(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="s3-path-style"
+                checked={forcePathStyle}
+                onCheckedChange={(checked) => setForcePathStyle(Boolean(checked))}
+              />
+              <Label htmlFor="s3-path-style" className="text-xs font-normal text-muted-foreground">
+                Force path-style URLs (recommended for MinIO and some custom S3 providers)
+              </Label>
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setS3DialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={createS3Mutation.isPending}>
+                {createS3Mutation.isPending && <Loader2 className="size-4 animate-spin" />}
+                Test &amp; Connect
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Rename dialog */}
+      <Dialog open={Boolean(renameTarget)} onOpenChange={(open) => !open && setRenameTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rename connection</DialogTitle>
+            <DialogDescription>
+              Update the display name for this connection inside DockMore.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (renameTarget && renameValue.trim()) {
+                renameMutation.mutate({ id: renameTarget.id, name: renameValue.trim() });
+              }
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="rename-conn">Connection name</Label>
+              <Input
+                id="rename-conn"
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setRenameTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={renameMutation.isPending}>
+                Save
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Disconnect confirmation dialog */}
+      <AlertDialog
+        open={Boolean(disconnectTarget)}
+        onOpenChange={(open) => !open && setDisconnectTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Disconnect &ldquo;{disconnectTarget?.name}&rdquo;?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This removes the connection credentials and DockMore&apos;s cached metadata index.{" "}
+              <strong>None of your files in the cloud provider will be deleted.</strong>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => disconnectTarget && disconnectMutation.mutate(disconnectTarget.id)}
+              disabled={disconnectMutation.isPending}
+            >
+              Disconnect
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

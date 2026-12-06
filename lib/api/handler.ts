@@ -23,6 +23,19 @@ export function apiOk<T>(data: T, status = 200): NextResponse<ApiSuccessResponse
 }
 
 export function handleApiError(error: unknown): NextResponse<ApiErrorResponse> {
+  // Rethrow Next.js internal dynamic-rendering / redirect / not-found control-flow errors
+  if (
+    typeof error === "object" &&
+    error !== null &&
+    "digest" in error &&
+    typeof (error as { digest?: unknown }).digest === "string" &&
+    ((error as { digest: string }).digest.startsWith("NEXT_") ||
+      (error as { digest: string }).digest === "DYNAMIC_SERVER_USAGE" ||
+      (error as { digest: string }).digest === "HANGING_PROMISE_REJECTION")
+  ) {
+    throw error;
+  }
+
   if (error instanceof ZodError) {
     const validationErr = new ValidationError("Request validation failed", {
       issues: error.issues.map((issue) => ({

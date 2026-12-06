@@ -143,9 +143,12 @@ export async function validateExternalS3Endpoint(
 
     if (net.isIP(hostname) !== 0) {
       if (isPrivateOrReservedIp(hostname)) {
-        throw new ValidationError("Private, loopback, and link-local IP addresses are not permitted", {
-          field: "endpoint",
-        });
+        throw new ValidationError(
+          "Private, loopback, and link-local IP addresses are not permitted",
+          {
+            field: "endpoint",
+          },
+        );
       }
       return { url: parsed, resolvedAddresses: [hostname] };
     }
