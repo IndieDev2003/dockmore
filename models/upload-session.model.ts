@@ -10,6 +10,7 @@ export type UploadSessionStatus =
 
 export interface UploadSessionAttrs {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: mongoose.Types.ObjectId;
   providerFileId: string;
   parentId?: string;
@@ -31,6 +32,12 @@ export interface UploadSessionDocument extends UploadSessionAttrs, Document {
 const UploadSessionSchema = new Schema<UploadSessionDocument>(
   {
     userId: { type: String, required: true, index: true },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true,
+    },
     connectionId: {
       type: Schema.Types.ObjectId,
       ref: "StorageConnection",
@@ -59,7 +66,7 @@ const UploadSessionSchema = new Schema<UploadSessionDocument>(
   },
 );
 
-UploadSessionSchema.index({ userId: 1, connectionId: 1, status: 1 });
+UploadSessionSchema.index({ workspaceId: 1, connectionId: 1, status: 1 });
 
 export const UploadSessionModel: Model<UploadSessionDocument> =
   mongoose.models.UploadSession ||

@@ -1,19 +1,22 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
   ArrowLeftRight,
   CheckCircle2,
   Clock,
+  CreditCard,
   FileText,
   Folder,
   HardDrive,
   Plus,
   RefreshCw,
+  Sparkles,
 } from "lucide-react";
 import Link from "next/link";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,6 +36,23 @@ interface DashboardResponse {
     completedTransfers: number;
     failedTransfers: number;
     lastSyncedAt: string | null;
+  };
+  onboardingCompleted: boolean;
+  unreadNotifications: number;
+  usageSummary: {
+    plan: {
+      code: string;
+      name: string;
+      status: string;
+      inGracePeriod: boolean;
+    };
+    periodEnd: string;
+    dockmoreUsage: Array<{
+      metric: string;
+      used: number;
+      limit: number;
+      percent: number;
+    }>;
   };
   providerBreakdown: Array<{
     connection: {
@@ -78,9 +98,19 @@ interface DashboardResponse {
 }
 
 export function DashboardView() {
+  const queryClient = useQueryClient();
+
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => apiFetch<DashboardResponse>("/api/v1/dashboard"),
+  });
+
+  const dismissOnboardingMutation = useMutation({
+    mutationFn: () => apiFetch("/api/v1/onboarding/complete", { method: "POST" }),
+    onSuccess: () => {
+      toast.success("Onboarding checklist completed");
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
   });
 
   if (isLoading) {
@@ -125,7 +155,11 @@ export function DashboardView() {
     );
   }
 
-  const { stats, providerBreakdown, recentFiles, recentActivity } = data;
+  const { stats, onboardingCompleted, usageSummary, providerBreakdown, recentFiles, recentActivity } =
+    data;
+
+  const connUsage = usageSummary.dockmoreUsage.find((u) => u.metric === "connections");
+  const transferUsage = usageSummary.dockmoreUsage.find((u) => u.metric === "transfer_jobs");
 
   return (
     <div className="space-y-6">
@@ -133,7 +167,7 @@ export function DashboardView() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
           <p className="text-sm text-muted-foreground">
-            Overview of your connected cloud storage, indexed metadata, and background transfers.
+            Overview of your connected cloud storage, subscription allowances, and transfers.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -148,6 +182,44 @@ export function DashboardView() {
         </div>
       </div>
 
+      {/* Onboarding card */}
+      {!onboardingCompleted && (
+        <Card className="border-primary/40 bg-primary/5">
+          <CardHeader className="flex flex-row items-start justify-between gap-3 pb-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Sparkles className="size-4 text-primary" />
+                Welcome to DockMore (Bring Your Own Storage)
+              </CardTitle>
+              <CardDescription className="mt-1">
+                Your personal workspace is active on the Free plan. DockMore never hosts or sells
+                storage capacity — connect your own R2, S3, or Google Drive accounts to manage
+                everything here.
+              </CardDescription>
+            </div>
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={() => dismissOnboardingMutation.mutate()}
+              disabled={dismissOnboardingMutation.isPending}
+            >
+              Dismiss
+            </Button>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center gap-2 pt-0">
+            <Button size="xs" render={<Link href="/connections" />}>
+              1. Connect your first storage
+            </Button>
+            <Button variant="outline" size="xs" render={<Link href="/explorer" />}>
+              2. Open Unified Explorer
+            </Button>
+            <Button variant="outline" size="xs" render={<Link href="/usage" />}>
+              3. Review plan allowances
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       {/* KPI cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
@@ -160,9 +232,7 @@ export function DashboardView() {
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
             {stats.activeConnections} healthy
-            {stats.unhealthyConnections > 0
-              ? ` · ${stats.unhealthyConnections} need attention`
-              : ""}
+            {stats.unhealthyConnections > 0 ? ` · ${stats.unhealthyConnections} need attention` : ""}
           </CardContent>
         </Card>
 
@@ -208,6 +278,54 @@ export function DashboardView() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Subscription & Usage summary */}
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <CreditCard className="size-4" />
+              Subscription &amp; Plan Usage ({usageSummary.plan.name})
+            </CardTitle>
+            <CardDescription>
+              DockMore platform allowances reset monthly; external provider storage is billed by
+              your cloud providers.
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="xs" render={<Link href="/usage" />}>
+              View Usage
+            </Button>
+            <Button size="xs" render={<Link href="/billing" />}>
+              Manage Plan
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="grid gap-4 sm:grid-cols-2">
+          {connUsage && (
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs">
+                <span className="font-medium">Storage Connections</span>
+                <span className="text-muted-foreground">
+                  {connUsage.used} / {connUsage.limit}
+                </span>
+              </div>
+              <Progress value={connUsage.percent} className="h-1.5" />
+            </div>
+          )}
+          {transferUsage && (
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs">
+                <span className="font-medium">Monthly Transfer Jobs</span>
+                <span className="text-muted-foreground">
+                  {transferUsage.used} / {transferUsage.limit}
+                </span>
+              </div>
+              <Progress value={transferUsage.percent} className="h-1.5" />
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Provider breakdown & health */}
       <Card>
@@ -270,7 +388,8 @@ export function DashboardView() {
                         variant={
                           connection.status === "active"
                             ? "secondary"
-                            : connection.status === "expired"
+                            : connection.status === "expired" ||
+                                connection.status === "reauthorization_required"
                               ? "outline"
                               : "destructive"
                         }
@@ -299,8 +418,7 @@ export function DashboardView() {
 
                     <div className="flex items-center justify-between border-t pt-2.5 text-xs text-muted-foreground">
                       <span>
-                        {indexedFileCount.toLocaleString()} indexed files (
-                        {formatBytes(indexedBytes)})
+                        {indexedFileCount.toLocaleString()} indexed files ({formatBytes(indexedBytes)})
                       </span>
                       <span>
                         Synced{" "}
@@ -367,7 +485,7 @@ export function DashboardView() {
               <Activity className="size-4" />
               Recent Activity
             </CardTitle>
-            <CardDescription>Audit trail of storage operations in DockMore.</CardDescription>
+            <CardDescription>Audit trail of workspace operations in DockMore.</CardDescription>
           </CardHeader>
           <CardContent>
             {recentActivity.length === 0 ? (
@@ -383,7 +501,7 @@ export function DashboardView() {
                         {entry.action}
                         {entry.resourceName ? ` · ${entry.resourceName}` : ""}
                       </p>
-                      <p className="text-xs text-muted-foreground capitalize">
+                      <p className="text-xs capitalize text-muted-foreground">
                         {entry.resourceType}
                       </p>
                     </div>

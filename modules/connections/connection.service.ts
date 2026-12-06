@@ -13,7 +13,10 @@ import {
   type StorageConnectionDocument,
   StorageConnectionModel,
 } from "@/models/storage-connection.model";
+import { TransferJobModel } from "@/models/transfer-job.model";
 import { recordActivity } from "@/modules/activity/activity.service";
+import { checkUsageLimit } from "@/modules/entitlements/entitlement.service";
+import { createNotification } from "@/modules/notifications/notification.service";
 import type {
   ConnectionTestResult,
   StorageProviderAdapter,
@@ -26,6 +29,7 @@ import { createProviderAdapter, getDefaultCapabilities } from "@/providers/regis
 
 export interface PublicStorageConnection {
   id: string;
+  workspaceId: string;
   provider: ProviderType;
   name: string;
   status: ConnectionStatus;
@@ -39,12 +43,31 @@ export interface PublicStorageConnection {
   updatedAt: string;
 }
 
-export function buildConnectionAad(userId: string, connectionId: string): string {
-  return `dockmore:connection:${userId}:${connectionId}`;
+export function buildConnectionAad(workspaceId: string, connectionId: string): string {
+  return `dockmore:connection:${workspaceId}:${connectionId}`;
+}
+
+function decryptConnectionPayload(
+  encrypted: string,
+  workspaceIdStr: string,
+  userId: string,
+  connectionId: string,
+): Record<string, unknown> {
+  const workspaceAad = buildConnectionAad(workspaceIdStr, connectionId);
+  try {
+    return decryptCredentials<Record<string, unknown>>(encrypted, workspaceAad);
+  } catch {
+    // Backwards-compatible read for connections encrypted prior to workspace AAD migration
+    return decryptCredentials<Record<string, unknown>>(
+      encrypted,
+      `dockmore:connection:${userId}:${connectionId}`,
+    );
+  }
 }
 
 export function serializeConnection(doc: {
   _id: mongoose.Types.ObjectId;
+  workspaceId: mongoose.Types.ObjectId;
   provider: ProviderType;
   name: string;
   status: ConnectionStatus;
@@ -60,6 +83,7 @@ export function serializeConnection(doc: {
   // Explicitly omit credentialsEncrypted so encrypted or raw secrets are never serialized.
   return {
     id: doc._id.toString(),
+    workspaceId: doc.workspaceId.toString(),
     provider: doc.provider,
     name: doc.name,
     status: doc.status,
@@ -81,10 +105,12 @@ function parseObjectId(id: string, label = "Connection ID"): mongoose.Types.Obje
   return new mongoose.Types.ObjectId(id);
 }
 
-export async function listUserConnections(userId: string): Promise<PublicStorageConnection[]> {
+export async function listUserConnections(
+  workspaceId: mongoose.Types.ObjectId,
+): Promise<PublicStorageConnection[]> {
   await connectDB();
   const docs = await StorageConnectionModel.find({
-    userId,
+    workspaceId,
     status: { $ne: "disconnected" },
   })
     .sort({ createdAt: -1 })
@@ -94,12 +120,12 @@ export async function listUserConnections(userId: string): Promise<PublicStorage
 }
 
 export async function getUserConnection(
-  userId: string,
+  workspaceId: mongoose.Types.ObjectId,
   connectionId: string,
 ): Promise<PublicStorageConnection> {
   await connectDB();
   const objId = parseObjectId(connectionId);
-  const doc = await StorageConnectionModel.findOne({ _id: objId, userId }).lean();
+  const doc = await StorageConnectionModel.findOne({ _id: objId, workspaceId }).lean();
   if (!doc) {
     throw new NotFoundError("Storage connection not found");
   }
@@ -107,7 +133,7 @@ export async function getUserConnection(
 }
 
 export async function resolveOwnedConnectionAdapter(
-  userId: string,
+  workspaceId: mongoose.Types.ObjectId,
   connectionId: string,
 ): Promise<{
   connection: StorageConnectionDocument;
@@ -117,7 +143,7 @@ export async function resolveOwnedConnectionAdapter(
   const objId = parseObjectId(connectionId);
   const connection = await StorageConnectionModel.findOne({
     _id: objId,
-    userId,
+    workspaceId,
     status: { $ne: "disconnected" },
   }).select("+credentialsEncrypted");
 
@@ -125,10 +151,13 @@ export async function resolveOwnedConnectionAdapter(
     throw new NotFoundError("Storage connection not found");
   }
 
-  const aad = buildConnectionAad(userId, connection._id.toString());
-  const credentials = decryptCredentials<Record<string, unknown>>(
+  const workspaceIdStr = workspaceId.toString();
+  const aad = buildConnectionAad(workspaceIdStr, connection._id.toString());
+  const credentials = decryptConnectionPayload(
     connection.credentialsEncrypted,
-    aad,
+    workspaceIdStr,
+    connection.userId,
+    connection._id.toString(),
   );
 
   // Re-validate custom S3 endpoints against SSRF rules before outbound calls
@@ -142,12 +171,16 @@ export async function resolveOwnedConnectionAdapter(
     providerConfig: connection.providerConfig ?? {},
     onGoogleTokensRefreshed: async (updated: GoogleDriveCredentials) => {
       try {
-        const reEncrypted = encryptCredentials(updated as unknown as Record<string, unknown>, aad);
+        const reEncrypted = encryptCredentials(
+          updated as unknown as Record<string, unknown>,
+          aad,
+        );
         await StorageConnectionModel.updateOne(
-          { _id: connection._id, userId },
+          { _id: connection._id, workspaceId },
           {
             $set: {
               credentialsEncrypted: reEncrypted,
+              credentialKeyVersion: process.env.CREDENTIAL_KEY_VERSION || "v1",
               status: "active",
               lastError: undefined,
             },
@@ -167,6 +200,7 @@ export async function resolveOwnedConnectionAdapter(
 
 export async function createS3Connection(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   name: string;
   config: {
     endpoint: string;
@@ -179,6 +213,9 @@ export async function createS3Connection(params: {
   };
 }): Promise<{ connection: PublicStorageConnection; testResult: ConnectionTestResult }> {
   await connectDB();
+
+  // Enforce plan connection limit server-side before creating
+  await checkUsageLimit(params.workspaceId, "connections", 1, params.userId);
 
   // SSRF validation before making any outbound connection
   await validateExternalS3Endpoint(params.config.endpoint, { resolveDns: true });
@@ -205,32 +242,46 @@ export async function createS3Connection(params: {
   const testResult = await adapter.testConnection();
 
   const newId = new mongoose.Types.ObjectId();
-  const aad = buildConnectionAad(params.userId, newId.toString());
+  const aad = buildConnectionAad(params.workspaceId.toString(), newId.toString());
   const credentialsEncrypted = encryptCredentials(secretPayload, aad);
 
   const created = await StorageConnectionModel.create({
     _id: newId,
     userId: params.userId,
+    workspaceId: params.workspaceId,
     provider: "s3",
     name: params.name.trim(),
     status: "active",
     authType: "credentials",
     credentialsEncrypted,
+    credentialKeyVersion: process.env.CREDENTIAL_KEY_VERSION || "v1",
     providerConfig,
     capabilities: getDefaultCapabilities("s3"),
     lastVerifiedAt: new Date(),
   });
 
-  await recordActivity({
-    userId: params.userId,
-    connectionId: created._id,
-    action: "connection.create",
-    resourceType: "connection",
-    resourceId: created._id.toString(),
-    resourceName: created.name,
-    status: "success",
-    details: { provider: "s3", preset: providerConfig.preset, bucket: providerConfig.bucket },
-  });
+  await Promise.all([
+    recordActivity({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      connectionId: created._id,
+      action: "connection.create",
+      resourceType: "connection",
+      resourceId: created._id.toString(),
+      resourceName: created.name,
+      status: "success",
+      details: { provider: "s3", preset: providerConfig.preset, bucket: providerConfig.bucket },
+    }),
+    createNotification({
+      ownerId: params.userId,
+      workspaceId: params.workspaceId,
+      type: "connection_created",
+      title: `Connected ${created.name}`,
+      message: `Bucket "${providerConfig.bucket}" verified and ready for management.`,
+      severity: "success",
+      actionUrl: `/explorer?connectionId=${encodeURIComponent(created._id.toString())}`,
+    }),
+  ]);
 
   return {
     connection: serializeConnection(created),
@@ -240,6 +291,7 @@ export async function createS3Connection(params: {
 
 export async function createOrUpdateGoogleDriveConnection(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   credentials: GoogleDriveCredentials;
   customName?: string;
 }): Promise<PublicStorageConnection> {
@@ -248,20 +300,20 @@ export async function createOrUpdateGoogleDriveConnection(params: {
   const accountEmail = params.credentials.email ?? "Google Drive";
   const displayName = params.customName?.trim() || `Google Drive (${accountEmail})`;
 
-  // Check if user already has a Google Drive connection for the same email to reconnect cleanly
   const existing = await StorageConnectionModel.findOne({
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     provider: "google_drive",
     "providerConfig.email": accountEmail,
     status: { $ne: "disconnected" },
   });
 
   if (existing) {
-    const aad = buildConnectionAad(params.userId, existing._id.toString());
+    const aad = buildConnectionAad(params.workspaceId.toString(), existing._id.toString());
     existing.credentialsEncrypted = encryptCredentials(
       params.credentials as unknown as Record<string, unknown>,
       aad,
     );
+    existing.credentialKeyVersion = process.env.CREDENTIAL_KEY_VERSION || "v1";
     existing.status = "active";
     existing.lastVerifiedAt = new Date();
     existing.lastError = undefined;
@@ -274,6 +326,7 @@ export async function createOrUpdateGoogleDriveConnection(params: {
 
     await recordActivity({
       userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: existing._id,
       action: "connection.reconnect",
       resourceType: "connection",
@@ -286,8 +339,11 @@ export async function createOrUpdateGoogleDriveConnection(params: {
     return serializeConnection(existing);
   }
 
+  // Enforce plan connection limit before adding a new Google Drive connection
+  await checkUsageLimit(params.workspaceId, "connections", 1, params.userId);
+
   const newId = new mongoose.Types.ObjectId();
-  const aad = buildConnectionAad(params.userId, newId.toString());
+  const aad = buildConnectionAad(params.workspaceId.toString(), newId.toString());
   const credentialsEncrypted = encryptCredentials(
     params.credentials as unknown as Record<string, unknown>,
     aad,
@@ -296,11 +352,13 @@ export async function createOrUpdateGoogleDriveConnection(params: {
   const created = await StorageConnectionModel.create({
     _id: newId,
     userId: params.userId,
+    workspaceId: params.workspaceId,
     provider: "google_drive",
     name: displayName,
     status: "active",
     authType: "oauth",
     credentialsEncrypted,
+    credentialKeyVersion: process.env.CREDENTIAL_KEY_VERSION || "v1",
     providerConfig: {
       email: accountEmail,
       scope: params.credentials.scope,
@@ -309,22 +367,35 @@ export async function createOrUpdateGoogleDriveConnection(params: {
     lastVerifiedAt: new Date(),
   });
 
-  await recordActivity({
-    userId: params.userId,
-    connectionId: created._id,
-    action: "connection.create",
-    resourceType: "connection",
-    resourceId: created._id.toString(),
-    resourceName: created.name,
-    status: "success",
-    details: { provider: "google_drive" },
-  });
+  await Promise.all([
+    recordActivity({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      connectionId: created._id,
+      action: "connection.create",
+      resourceType: "connection",
+      resourceId: created._id.toString(),
+      resourceName: created.name,
+      status: "success",
+      details: { provider: "google_drive" },
+    }),
+    createNotification({
+      ownerId: params.userId,
+      workspaceId: params.workspaceId,
+      type: "connection_created",
+      title: `Connected ${created.name}`,
+      message: "Google Drive authorized via OAuth 2.0.",
+      severity: "success",
+      actionUrl: `/explorer?connectionId=${encodeURIComponent(created._id.toString())}`,
+    }),
+  ]);
 
   return serializeConnection(created);
 }
 
 export async function updateUserConnection(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   name?: string;
   config?: {
@@ -341,7 +412,7 @@ export async function updateUserConnection(params: {
   const objId = parseObjectId(params.connectionId);
   const connection = await StorageConnectionModel.findOne({
     _id: objId,
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     status: { $ne: "disconnected" },
   }).select("+credentialsEncrypted");
 
@@ -354,10 +425,13 @@ export async function updateUserConnection(params: {
   }
 
   if (params.config && connection.provider === "s3") {
-    const aad = buildConnectionAad(params.userId, connection._id.toString());
-    const currentCreds = decryptCredentials<Record<string, unknown>>(
+    const workspaceIdStr = params.workspaceId.toString();
+    const aad = buildConnectionAad(workspaceIdStr, connection._id.toString());
+    const currentCreds = decryptConnectionPayload(
       connection.credentialsEncrypted,
-      aad,
+      workspaceIdStr,
+      connection.userId,
+      connection._id.toString(),
     );
 
     const nextEndpoint =
@@ -389,6 +463,7 @@ export async function updateUserConnection(params: {
 
     connection.providerConfig = nextConfig;
     connection.credentialsEncrypted = encryptCredentials(nextCreds, aad);
+    connection.credentialKeyVersion = process.env.CREDENTIAL_KEY_VERSION || "v1";
     connection.status = "active";
     connection.lastVerifiedAt = new Date();
     connection.lastError = undefined;
@@ -398,6 +473,7 @@ export async function updateUserConnection(params: {
 
   await recordActivity({
     userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: connection._id,
     action: "connection.update",
     resourceType: "connection",
@@ -411,9 +487,10 @@ export async function updateUserConnection(params: {
 
 export async function testUserConnection(
   userId: string,
+  workspaceId: mongoose.Types.ObjectId,
   connectionId: string,
 ): Promise<{ connection: PublicStorageConnection; testResult: ConnectionTestResult }> {
-  const { connection, adapter } = await resolveOwnedConnectionAdapter(userId, connectionId);
+  const { connection, adapter } = await resolveOwnedConnectionAdapter(workspaceId, connectionId);
 
   try {
     const testResult = await adapter.testConnection();
@@ -432,20 +509,34 @@ export async function testUserConnection(
       typeof (error as { statusCode?: number })?.statusCode === "number" &&
       (error as { statusCode: number }).statusCode === 401;
 
-    connection.status = isAuthExpired ? "expired" : "error";
+    connection.status = isAuthExpired ? "reauthorization_required" : "error";
     connection.lastError = message;
     await connection.save();
 
-    await recordActivity({
-      userId,
-      connectionId: connection._id,
-      action: "connection.test",
-      resourceType: "connection",
-      resourceId: connection._id.toString(),
-      resourceName: connection.name,
-      status: "failure",
-      details: { message },
-    });
+    await Promise.all([
+      recordActivity({
+        userId,
+        workspaceId,
+        connectionId: connection._id,
+        action: "connection.test",
+        resourceType: "connection",
+        resourceId: connection._id.toString(),
+        resourceName: connection.name,
+        status: "failure",
+        details: { message },
+      }),
+      createNotification({
+        ownerId: userId,
+        workspaceId,
+        type: isAuthExpired ? "connection_reauth_required" : "connection_failed",
+        title: isAuthExpired
+          ? `Reauthorization required: ${connection.name}`
+          : `Connection check failed: ${connection.name}`,
+        message,
+        severity: isAuthExpired ? "warning" : "error",
+        actionUrl: "/connections",
+      }),
+    ]);
 
     throw error;
   }
@@ -453,26 +544,44 @@ export async function testUserConnection(
 
 export async function disconnectUserConnection(
   userId: string,
+  workspaceId: mongoose.Types.ObjectId,
   connectionId: string,
 ): Promise<{ disconnected: true; id: string }> {
   await connectDB();
   const objId = parseObjectId(connectionId);
   const connection = await StorageConnectionModel.findOne({
     _id: objId,
-    userId,
+    workspaceId,
   }).select("+credentialsEncrypted");
 
   if (!connection) {
     throw new NotFoundError("Storage connection not found");
   }
 
-  // Revoke OAuth refresh token where supported (best effort), NEVER delete cloud files!
+  // Safely cancel pending/queued transfers referencing this connection; NEVER delete cloud files!
+  await TransferJobModel.updateMany(
+    {
+      workspaceId,
+      status: { $in: ["queued", "preparing"] },
+      $or: [{ sourceConnectionId: connection._id }, { destinationConnectionId: connection._id }],
+    },
+    {
+      $set: {
+        status: "cancelled",
+        error: "Storage connection was disconnected",
+        completedAt: new Date(),
+      },
+    },
+  );
+
+  // Revoke OAuth refresh token where supported (best effort)
   if (connection.provider === "google_drive" && connection.credentialsEncrypted) {
     try {
-      const aad = buildConnectionAad(userId, connection._id.toString());
-      const creds = decryptCredentials<Record<string, unknown>>(
+      const creds = decryptConnectionPayload(
         connection.credentialsEncrypted,
-        aad,
+        workspaceId.toString(),
+        connection.userId,
+        connection._id.toString(),
       ) as unknown as GoogleDriveCredentials;
       if (creds.refreshToken) {
         await revokeGoogleRefreshToken(creds.refreshToken);
@@ -482,14 +591,14 @@ export async function disconnectUserConnection(
     }
   }
 
-  // Delete connection record and its cached metadata in DockMore only
   await Promise.all([
-    StorageConnectionModel.deleteOne({ _id: connection._id, userId }),
-    FileCacheModel.deleteMany({ connectionId: connection._id, userId }),
+    StorageConnectionModel.deleteOne({ _id: connection._id, workspaceId }),
+    FileCacheModel.deleteMany({ connectionId: connection._id, workspaceId }),
   ]);
 
   await recordActivity({
     userId,
+    workspaceId,
     connectionId: connection._id,
     action: "connection.disconnect",
     resourceType: "connection",

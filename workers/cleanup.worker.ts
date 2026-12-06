@@ -22,7 +22,7 @@ export async function cleanupExpiredUploads(): Promise<{
     if (session.strategy === "multipart" && session.multipartUploadId) {
       try {
         const { adapter } = await resolveOwnedConnectionAdapter(
-          session.userId,
+          session.workspaceId,
           session.connectionId.toString(),
         );
         await adapter.abortMultipartUpload?.(session.providerFileId, session.multipartUploadId);

@@ -9,29 +9,50 @@ export const QUEUE_NAMES = {
   INDEXING: "dockmore-indexing",
   SYNC: "dockmore-sync",
   CLEANUP: "dockmore-cleanup",
+  BILLING_RECONCILIATION: "dockmore-billing-reconciliation",
+  NOTIFICATIONS: "dockmore-notifications",
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
 
-export interface TransferQueuePayload {
-  transferJobId: string;
-  userId: string;
+export interface BaseJobPayload {
+  ownerId: string;
+  workspaceId: string;
+  idempotencyKey: string;
+  createdAt: string;
 }
 
-export interface IndexingQueuePayload {
-  userId: string;
+export interface TransferQueuePayload extends BaseJobPayload {
+  transferJobId: string;
+  priorityQueue?: boolean;
+}
+
+export interface IndexingQueuePayload extends BaseJobPayload {
   connectionId: string;
   forceFull?: boolean;
 }
 
-export interface SyncQueuePayload {
-  userId: string;
+export interface SyncQueuePayload extends BaseJobPayload {
   connectionId: string;
   mode: "manual" | "scheduled" | "event";
 }
 
 export interface CleanupQueuePayload {
   reason: "scheduled" | "manual";
+  createdAt: string;
+}
+
+export interface BillingReconciliationPayload {
+  reason: "scheduled" | "manual";
+  createdAt: string;
+}
+
+export interface NotificationQueuePayload extends BaseJobPayload {
+  type: string;
+  title: string;
+  message: string;
+  severity: "info" | "success" | "warning" | "error";
+  actionUrl?: string;
 }
 
 const queueCache = new Map<QueueName, Queue>();
@@ -76,6 +97,7 @@ export async function enqueueTransferJob(payload: TransferQueuePayload): Promise
   try {
     await queue.add("transfer", payload, {
       jobId: payload.transferJobId,
+      priority: payload.priorityQueue ? 1 : 5,
       attempts: 3,
       backoff: {
         type: "exponential",
@@ -97,7 +119,7 @@ export async function enqueueIndexingJob(payload: IndexingQueuePayload): Promise
   if (!queue) return false;
   try {
     await queue.add("index-connection", payload, {
-      jobId: `index:${payload.connectionId}:${Date.now()}`,
+      jobId: payload.idempotencyKey,
     });
     return true;
   } catch (error) {
@@ -111,11 +133,25 @@ export async function enqueueSyncJob(payload: SyncQueuePayload): Promise<boolean
   if (!queue) return false;
   try {
     await queue.add("sync-connection", payload, {
-      jobId: `sync:${payload.connectionId}:${Date.now()}`,
+      jobId: payload.idempotencyKey,
     });
     return true;
   } catch (error) {
     logger.warn("Failed to enqueue sync job", { connectionId: payload.connectionId, error });
+    return false;
+  }
+}
+
+export async function enqueueNotificationJob(payload: NotificationQueuePayload): Promise<boolean> {
+  const queue = getQueue(QUEUE_NAMES.NOTIFICATIONS);
+  if (!queue) return false;
+  try {
+    await queue.add("deliver-notification", payload, {
+      jobId: payload.idempotencyKey,
+    });
+    return true;
+  } catch (error) {
+    logger.warn("Failed to enqueue notification job", { error });
     return false;
   }
 }

@@ -1,12 +1,17 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { ValidationError } from "@/lib/errors";
+import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { safeNameSchema } from "@/lib/validation/schemas";
 import { serverUploadFile } from "@/modules/uploads/upload.service";
 
 export async function POST(request: Request) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
+    await enforceApiRateLimit(request, "files:upload", ctx.workspaceIdStr, {
+      limit: 40,
+      windowSeconds: 60,
+    });
     const formData = await request.formData();
 
     const file = formData.get("file");
@@ -26,7 +31,8 @@ export async function POST(request: Request) {
     const buffer = Buffer.from(await file.arrayBuffer());
 
     const uploaded = await serverUploadFile({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       connectionId,
       parentId,
       fileName,

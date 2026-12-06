@@ -1,12 +1,15 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { cancelUserTransfer } from "@/modules/transfers/transfer.service";
 
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const { id } = await context.params;
-    const transfer = await cancelUserTransfer(user.id, id);
+    const transfer = await cancelUserTransfer(ctx.workspaceId, id);
     return apiOk({ transfer });
   } catch (error) {
     return handleApiError(error);

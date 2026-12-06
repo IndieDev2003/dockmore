@@ -17,6 +17,23 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .optional()
     .transform((v) => v === "true"),
+  BILLING_PROVIDER: z.enum(["stripe", "razorpay"]).optional(),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  STRIPE_PRICE_PRO_MONTHLY: z.string().optional(),
+  STRIPE_PRICE_PRO_YEARLY: z.string().optional(),
+  STRIPE_PRICE_POWER_MONTHLY: z.string().optional(),
+  STRIPE_PRICE_POWER_YEARLY: z.string().optional(),
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  RAZORPAY_PLAN_PRO_MONTHLY: z.string().optional(),
+  RAZORPAY_PLAN_PRO_YEARLY: z.string().optional(),
+  RAZORPAY_PLAN_POWER_MONTHLY: z.string().optional(),
+  RAZORPAY_PLAN_POWER_YEARLY: z.string().optional(),
+  BILLING_GRACE_PERIOD_DAYS: z.coerce.number().int().min(0).max(30).default(5),
+  DOCKMORE_ADMIN_EMAILS: z.string().optional(),
+  STORAGE_WEBHOOK_SECRET: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

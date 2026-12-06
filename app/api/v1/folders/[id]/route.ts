@@ -1,19 +1,23 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { ValidationError } from "@/lib/errors";
 import { renameItemSchema } from "@/lib/validation/schemas";
 import { deleteItem, renameItem } from "@/modules/files/file.service";
 
-export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const { id } = await context.params;
     const providerFileId = decodeURIComponent(id);
     const body: unknown = await request.json();
     const parsed = renameItemSchema.parse(body);
 
     const folder = await renameItem({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       connectionId: parsed.connectionId,
       providerFileId,
       newName: parsed.name,
@@ -24,9 +28,12 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   }
 }
 
-export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const { id } = await context.params;
     const providerFileId = decodeURIComponent(id);
     const connectionId = new URL(request.url).searchParams.get("connectionId")?.trim();
@@ -35,7 +42,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     }
 
     await deleteItem({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       connectionId,
       providerFileId,
     });

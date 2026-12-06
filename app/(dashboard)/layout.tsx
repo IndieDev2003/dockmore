@@ -1,7 +1,8 @@
 import { type ReactNode, Suspense } from "react";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Skeleton } from "@/components/ui/skeleton";
-import { requirePageSession } from "@/lib/auth/session";
+import { requirePageTenantContext } from "@/lib/authorization/tenant";
+import { getUserEntitlements } from "@/modules/entitlements/entitlement.service";
 
 function DashboardShellFallback() {
   return (
@@ -15,7 +16,7 @@ function DashboardShellFallback() {
           <Skeleton className="h-8 w-full" />
         </div>
       </div>
-      <div className="flex-1 p-6 space-y-4">
+      <div className="flex-1 space-y-4 p-6">
         <Skeleton className="h-10 w-72" />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Skeleton className="h-28 w-full" />
@@ -29,9 +30,20 @@ function DashboardShellFallback() {
 }
 
 async function AuthenticatedDashboardBoundary({ children }: { children: ReactNode }) {
-  const { user } = await requirePageSession();
+  const ctx = await requirePageTenantContext();
+  const entitlements = await getUserEntitlements(ctx.workspaceId);
+
   return (
-    <DashboardShell user={{ id: user.id, name: user.name, email: user.email }}>
+    <DashboardShell
+      user={{
+        id: ctx.user.id,
+        name: ctx.user.name,
+        email: ctx.user.email,
+        role: ctx.profile.role,
+        workspaceName: ctx.workspace.name,
+        planCode: entitlements.subscription.effectivePlanCode,
+      }}
+    >
       {children}
     </DashboardShell>
   );

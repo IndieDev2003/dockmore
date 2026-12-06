@@ -1,13 +1,16 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { abortUploadSession } from "@/modules/uploads/upload.service";
 
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const { id } = await context.params;
     const result = await abortUploadSession({
-      userId: user.id,
+      workspaceId: ctx.workspaceId,
       uploadSessionId: id,
     });
     return apiOk(result);

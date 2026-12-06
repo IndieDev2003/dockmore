@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { assertActiveAccountAndWorkspace } from "@/lib/authorization/tenant";
 import { connectDB } from "@/lib/db/mongoose";
 import { NotFoundError, TransferError, ValidationError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
@@ -9,14 +10,27 @@ import {
   type TransferJobDocument,
   TransferJobModel,
   type TransferStatus,
+  type TransferVerificationStatus,
 } from "@/models/transfer-job.model";
+import { UserProfileModel } from "@/models/user-profile.model";
+import { WorkspaceModel } from "@/models/workspace.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { resolveOwnedConnectionAdapter } from "@/modules/connections/connection.service";
+import {
+  checkEntitlement,
+  checkUsageLimit,
+} from "@/modules/entitlements/entitlement.service";
 import { upsertFilesIntoCache } from "@/modules/files/file.service";
-import type { ProviderFile, StorageProviderAdapter } from "@/providers/contracts/storage-provider";
+import { createNotification } from "@/modules/notifications/notification.service";
+import { recordUsage } from "@/modules/usage/usage.service";
+import type {
+  ProviderFile,
+  StorageProviderAdapter,
+} from "@/providers/contracts/storage-provider";
 
 export interface PublicTransferJob {
   id: string;
+  workspaceId: string;
   sourceConnectionId: string;
   sourceConnectionName?: string;
   destinationConnectionId: string;
@@ -28,6 +42,7 @@ export interface PublicTransferJob {
   destinationName?: string;
   operation: "copy" | "move";
   status: TransferStatus;
+  verificationStatus: TransferVerificationStatus;
   totalBytes?: number;
   transferredBytes: number;
   progress: number;
@@ -41,7 +56,10 @@ export interface PublicTransferJob {
   updatedAt: string;
 }
 
-export function calculateTransferProgress(transferredBytes: number, totalBytes?: number): number {
+export function calculateTransferProgress(
+  transferredBytes: number,
+  totalBytes?: number,
+): number {
   if (!totalBytes || totalBytes <= 0) {
     return transferredBytes > 0 ? 50 : 0;
   }
@@ -63,7 +81,6 @@ export function verifyTransferIntegrity(
     };
   }
 
-  // Only compare checksums when both providers expose an equivalent non-multipart hex MD5/SHA256
   if (
     source.checksum &&
     destination.checksum &&
@@ -93,6 +110,7 @@ export interface ExecuteTransferContext {
   isCancelled: () => Promise<boolean>;
   onStageChange: (update: {
     status: TransferStatus;
+    verificationStatus?: TransferVerificationStatus;
     totalBytes?: number;
     transferredBytes?: number;
     progress?: number;
@@ -108,7 +126,9 @@ export interface ExecuteTransferContext {
  * - Reports partial completion if source deletion fails after verified copy.
  * - Skips re-copying if a previous attempt already verified destinationFileId on a move.
  */
-export async function executeTransferWithAdapters(ctx: ExecuteTransferContext): Promise<{
+export async function executeTransferWithAdapters(
+  ctx: ExecuteTransferContext,
+): Promise<{
   destinationFile: ProviderFile;
   partialCompletion: boolean;
   warning?: string;
@@ -129,7 +149,6 @@ export async function executeTransferWithAdapters(ctx: ExecuteTransferContext): 
   const totalBytes = sourceMeta.size;
   let destinationFile: ProviderFile;
 
-  // Guard against re-copying if a prior move already copied & verified destination before failing source delete
   if (ctx.operation === "move" && ctx.existingDestinationFileId) {
     destinationFile = await ctx.destinationAdapter.getMetadata(ctx.existingDestinationFileId);
   } else {
@@ -194,10 +213,14 @@ export async function executeTransferWithAdapters(ctx: ExecuteTransferContext): 
       });
     }
 
-    // Verify destination metadata independently before marking complete or deleting source
     const verifiedDest = await ctx.destinationAdapter.getMetadata(destinationFile.providerFileId);
     const integrity = verifyTransferIntegrity(sourceMeta, verifiedDest);
     if (!integrity.ok) {
+      await ctx.onStageChange({
+        status: "failed",
+        verificationStatus: "failed",
+        error: integrity.reason ?? "Destination verification failed",
+      });
       throw new TransferError(integrity.reason ?? "Destination verification failed");
     }
     destinationFile = verifiedDest;
@@ -206,11 +229,12 @@ export async function executeTransferWithAdapters(ctx: ExecuteTransferContext): 
   if (ctx.operation === "move") {
     try {
       await ctx.sourceAdapter.deleteItem(ctx.sourceFileId);
-    } catch (deleteError) {
+    } catch {
       const warning =
         "File was copied and verified at destination, but deleting the source file failed (partially completed move).";
       await ctx.onStageChange({
         status: "failed",
+        verificationStatus: "verified",
         destinationFileId: destinationFile.providerFileId,
         partialCompletion: true,
         progress: 98,
@@ -222,6 +246,7 @@ export async function executeTransferWithAdapters(ctx: ExecuteTransferContext): 
 
   await ctx.onStageChange({
     status: "completed",
+    verificationStatus: "verified",
     totalBytes,
     transferredBytes: destinationFile.size ?? totalBytes ?? 0,
     progress: 100,
@@ -242,6 +267,7 @@ function serializeTransfer(
 
   return {
     id: d._id.toString(),
+    workspaceId: d.workspaceId.toString(),
     sourceConnectionId: srcId,
     sourceConnectionName: connNames.get(srcId),
     destinationConnectionId: dstId,
@@ -253,6 +279,7 @@ function serializeTransfer(
     destinationName: d.destinationName,
     operation: d.operation,
     status: d.status,
+    verificationStatus: d.verificationStatus ?? "pending",
     totalBytes: d.totalBytes,
     transferredBytes: d.transferredBytes,
     progress: d.progress,
@@ -269,6 +296,7 @@ function serializeTransfer(
 
 export async function createTransferJob(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   sourceConnectionId: string;
   destinationConnectionId: string;
   sourceFileId: string;
@@ -281,11 +309,11 @@ export async function createTransferJob(params: {
 
   if (params.idempotencyKey) {
     const existing = await TransferJobModel.findOne({
-      userId: params.userId,
+      workspaceId: params.workspaceId,
       idempotencyKey: params.idempotencyKey,
     }).lean();
     if (existing) {
-      const conns = await StorageConnectionModel.find({ userId: params.userId })
+      const conns = await StorageConnectionModel.find({ workspaceId: params.workspaceId })
         .select("name")
         .lean();
       const nameMap = new Map(conns.map((c) => [c._id.toString(), c.name]));
@@ -297,21 +325,38 @@ export async function createTransferJob(params: {
     }
   }
 
-  // Verify user owns BOTH source and destination connections
-  const [{ connection: srcConn, adapter: srcAdapter }, { connection: dstConn }] = await Promise.all(
-    [
-      resolveOwnedConnectionAdapter(params.userId, params.sourceConnectionId),
-      resolveOwnedConnectionAdapter(params.userId, params.destinationConnectionId),
-    ],
+  // Enforce plan entitlements and usage limits before creating job
+  const entitlements = await checkEntitlement(
+    params.workspaceId,
+    "crossProviderTransfer",
+    "cross-provider transfers",
   );
+  await checkUsageLimit(params.workspaceId, "active_transfers", 1, params.userId);
+  await checkUsageLimit(params.workspaceId, "transfer_jobs", 1, params.userId);
+
+  const [{ connection: srcConn, adapter: srcAdapter }, { connection: dstConn }] =
+    await Promise.all([
+      resolveOwnedConnectionAdapter(params.workspaceId, params.sourceConnectionId),
+      resolveOwnedConnectionAdapter(params.workspaceId, params.destinationConnectionId),
+    ]);
 
   const sourceMeta = await srcAdapter.getMetadata(params.sourceFileId);
   if (sourceMeta.isFolder) {
     throw new ValidationError("Folder transfers are not supported yet; select individual files.");
   }
 
+  if (sourceMeta.size && sourceMeta.size > 0) {
+    await checkUsageLimit(
+      params.workspaceId,
+      "transfer_bytes_processed",
+      sourceMeta.size,
+      params.userId,
+    );
+  }
+
   const job = await TransferJobModel.create({
     userId: params.userId,
+    workspaceId: params.workspaceId,
     sourceConnectionId: srcConn._id,
     destinationConnectionId: dstConn._id,
     sourceFileId: sourceMeta.providerFileId,
@@ -320,6 +365,7 @@ export async function createTransferJob(params: {
     destinationName: params.destinationName ?? sourceMeta.name,
     operation: params.operation,
     status: "queued",
+    verificationStatus: "pending",
     totalBytes: sourceMeta.size,
     transferredBytes: 0,
     progress: 0,
@@ -327,17 +373,23 @@ export async function createTransferJob(params: {
     idempotencyKey: params.idempotencyKey,
   });
 
+  const jobIdStr = job._id.toString();
   const enqueued = await enqueueTransferJob({
-    transferJobId: job._id.toString(),
-    userId: params.userId,
+    transferJobId: jobIdStr,
+    ownerId: params.userId,
+    workspaceId: params.workspaceId.toString(),
+    idempotencyKey: params.idempotencyKey ?? jobIdStr,
+    createdAt: new Date().toISOString(),
+    priorityQueue: entitlements.features.priorityQueue,
   });
 
   await recordActivity({
     userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: srcConn._id,
     action: `transfer.${params.operation}.queued`,
     resourceType: "transfer",
-    resourceId: job._id.toString(),
+    resourceId: jobIdStr,
     resourceName: sourceMeta.name,
     status: "success",
     details: {
@@ -361,7 +413,8 @@ export async function createTransferJob(params: {
 
 export async function processTransferJobById(
   transferJobId: string,
-  expectedUserId?: string,
+  expectedWorkspaceId?: string,
+  expectedOwnerId?: string,
 ): Promise<void> {
   await connectDB();
   if (!mongoose.isValidObjectId(transferJobId)) {
@@ -369,8 +422,11 @@ export async function processTransferJobById(
   }
 
   const filter: Record<string, unknown> = { _id: new mongoose.Types.ObjectId(transferJobId) };
-  if (expectedUserId) {
-    filter.userId = expectedUserId;
+  if (expectedWorkspaceId && mongoose.isValidObjectId(expectedWorkspaceId)) {
+    filter.workspaceId = new mongoose.Types.ObjectId(expectedWorkspaceId);
+  }
+  if (expectedOwnerId) {
+    filter.userId = expectedOwnerId;
   }
 
   const job = await TransferJobModel.findOne(filter);
@@ -382,6 +438,16 @@ export async function processTransferJobById(
     return;
   }
 
+  // Revalidate workspace and account status inside background worker before execution
+  const [profile, workspace] = await Promise.all([
+    UserProfileModel.findOne({ userId: job.userId }).lean(),
+    WorkspaceModel.findOne({ _id: job.workspaceId, ownerId: job.userId }).lean(),
+  ]);
+  if (!profile || !workspace) {
+    throw new NotFoundError("Workspace or account owner no longer exists");
+  }
+  assertActiveAccountAndWorkspace(profile, workspace);
+
   job.attempts += 1;
   job.startedAt = job.startedAt ?? new Date();
   job.error = undefined;
@@ -391,11 +457,11 @@ export async function processTransferJobById(
   const dstConnId = job.destinationConnectionId.toString();
 
   try {
-    const { adapter: sourceAdapter } = await resolveOwnedConnectionAdapter(job.userId, srcConnId);
+    const { adapter: sourceAdapter } = await resolveOwnedConnectionAdapter(job.workspaceId, srcConnId);
     const { adapter: destinationAdapter } =
       srcConnId === dstConnId
         ? { adapter: sourceAdapter }
-        : await resolveOwnedConnectionAdapter(job.userId, dstConnId);
+        : await resolveOwnedConnectionAdapter(job.workspaceId, dstConnId);
 
     const outcome = await executeTransferWithAdapters({
       operation: job.operation,
@@ -412,13 +478,14 @@ export async function processTransferJobById(
       },
       onStageChange: async (update) => {
         const $set: Record<string, unknown> = { status: update.status };
+        if (update.verificationStatus !== undefined) {
+          $set.verificationStatus = update.verificationStatus;
+        }
         if (update.totalBytes !== undefined) $set.totalBytes = update.totalBytes;
         if (update.transferredBytes !== undefined) $set.transferredBytes = update.transferredBytes;
         if (update.progress !== undefined) $set.progress = update.progress;
-        if (update.destinationFileId !== undefined)
-          $set.destinationFileId = update.destinationFileId;
-        if (update.partialCompletion !== undefined)
-          $set.partialCompletion = update.partialCompletion;
+        if (update.destinationFileId !== undefined) $set.destinationFileId = update.destinationFileId;
+        if (update.partialCompletion !== undefined) $set.partialCompletion = update.partialCompletion;
         if (update.error !== undefined) $set.error = update.error;
         if (update.status === "completed" || update.status === "failed") {
           $set.completedAt = new Date();
@@ -427,28 +494,69 @@ export async function processTransferJobById(
       },
     });
 
-    // Update metadata cache for destination (and remove source cache on completed move)
-    await upsertFilesIntoCache(job.userId, job.destinationConnectionId, [outcome.destinationFile]);
+    await upsertFilesIntoCache(
+      job.userId,
+      job.workspaceId,
+      job.destinationConnectionId,
+      [outcome.destinationFile],
+    );
     if (job.operation === "move" && !outcome.partialCompletion) {
       await FileCacheModel.deleteOne({
-        userId: job.userId,
+        workspaceId: job.workspaceId,
         connectionId: job.sourceConnectionId,
         providerFileId: job.sourceFileId,
       });
     }
 
-    await recordActivity({
-      userId: job.userId,
-      connectionId: job.destinationConnectionId,
-      action: outcome.partialCompletion
-        ? `transfer.${job.operation}.partial`
-        : `transfer.${job.operation}.completed`,
-      resourceType: "transfer",
-      resourceId: job._id.toString(),
-      resourceName: job.destinationName ?? job.sourceFileName,
-      status: outcome.partialCompletion ? "failure" : "success",
-      details: outcome.warning ? { warning: outcome.warning } : undefined,
-    });
+    const jobIdStr = job._id.toString();
+    const bytesProcessed = outcome.destinationFile.size ?? job.totalBytes ?? 0;
+
+    await Promise.all([
+      recordUsage({
+        ownerId: job.userId,
+        workspaceId: job.workspaceId,
+        metric: "transfer_jobs",
+        amount: 1,
+        source: `transfer.${job.operation}`,
+        referenceId: `transfer_job:${jobIdStr}`,
+      }),
+      ...(bytesProcessed > 0
+        ? [
+            recordUsage({
+              ownerId: job.userId,
+              workspaceId: job.workspaceId,
+              metric: "transfer_bytes_processed",
+              amount: bytesProcessed,
+              source: `transfer.${job.operation}`,
+              referenceId: `transfer_bytes:${jobIdStr}`,
+            }),
+          ]
+        : []),
+      recordActivity({
+        userId: job.userId,
+        workspaceId: job.workspaceId,
+        connectionId: job.destinationConnectionId,
+        action: outcome.partialCompletion
+          ? `transfer.${job.operation}.partial`
+          : `transfer.${job.operation}.completed`,
+        resourceType: "transfer",
+        resourceId: jobIdStr,
+        resourceName: job.destinationName ?? job.sourceFileName,
+        status: outcome.partialCompletion ? "failure" : "success",
+        details: outcome.warning ? { warning: outcome.warning } : undefined,
+      }),
+      createNotification({
+        ownerId: job.userId,
+        workspaceId: job.workspaceId,
+        type: outcome.partialCompletion ? "transfer_partial" : "transfer_completed",
+        title: outcome.partialCompletion
+          ? `Partial move: ${job.sourceFileName}`
+          : `Transfer completed: ${job.destinationName ?? job.sourceFileName}`,
+        message: outcome.warning ?? `Your ${job.operation} transfer completed and passed verification.`,
+        severity: outcome.partialCompletion ? "warning" : "success",
+        actionUrl: "/transfers",
+      }),
+    ]);
   } catch (error) {
     const latest = await TransferJobModel.findById(job._id).select("status").lean();
     if (latest?.status === "cancelled") {
@@ -472,23 +580,35 @@ export async function processTransferJobById(
       error,
     });
 
-    await recordActivity({
-      userId: job.userId,
-      connectionId: job.sourceConnectionId,
-      action: `transfer.${job.operation}.failed`,
-      resourceType: "transfer",
-      resourceId: job._id.toString(),
-      resourceName: job.sourceFileName,
-      status: "failure",
-      details: { message },
-    });
+    await Promise.all([
+      recordActivity({
+        userId: job.userId,
+        workspaceId: job.workspaceId,
+        connectionId: job.sourceConnectionId,
+        action: `transfer.${job.operation}.failed`,
+        resourceType: "transfer",
+        resourceId: job._id.toString(),
+        resourceName: job.sourceFileName,
+        status: "failure",
+        details: { message },
+      }),
+      createNotification({
+        ownerId: job.userId,
+        workspaceId: job.workspaceId,
+        type: "transfer_failed",
+        title: `Transfer failed: ${job.sourceFileName}`,
+        message,
+        severity: "error",
+        actionUrl: "/transfers",
+      }),
+    ]);
 
     throw error;
   }
 }
 
 export async function listUserTransfers(params: {
-  userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   status?: TransferStatus;
   page?: number;
   pageSize?: number;
@@ -497,7 +617,7 @@ export async function listUserTransfers(params: {
   const page = Math.max(params.page ?? 1, 1);
   const pageSize = Math.min(Math.max(params.pageSize ?? 50, 1), 100);
 
-  const filter: Record<string, unknown> = { userId: params.userId };
+  const filter: Record<string, unknown> = { workspaceId: params.workspaceId };
   if (params.status) {
     filter.status = params.status;
   }
@@ -509,7 +629,7 @@ export async function listUserTransfers(params: {
       .limit(pageSize)
       .lean(),
     TransferJobModel.countDocuments(filter),
-    StorageConnectionModel.find({ userId: params.userId }).select("name").lean(),
+    StorageConnectionModel.find({ workspaceId: params.workspaceId }).select("name").lean(),
   ]);
 
   const nameMap = new Map(connections.map((c) => [c._id.toString(), c.name]));
@@ -522,26 +642,32 @@ export async function listUserTransfers(params: {
   };
 }
 
-export async function getUserTransfer(userId: string, transferId: string) {
+export async function getUserTransfer(
+  workspaceId: mongoose.Types.ObjectId,
+  transferId: string,
+) {
   await connectDB();
   if (!mongoose.isValidObjectId(transferId)) {
     throw new ValidationError("Invalid transfer ID");
   }
-  const doc = await TransferJobModel.findOne({ _id: transferId, userId }).lean();
+  const doc = await TransferJobModel.findOne({ _id: transferId, workspaceId }).lean();
   if (!doc) {
     throw new NotFoundError("Transfer job not found");
   }
-  const connections = await StorageConnectionModel.find({ userId }).select("name").lean();
+  const connections = await StorageConnectionModel.find({ workspaceId }).select("name").lean();
   const nameMap = new Map(connections.map((c) => [c._id.toString(), c.name]));
   return serializeTransfer(doc, nameMap);
 }
 
-export async function cancelUserTransfer(userId: string, transferId: string) {
+export async function cancelUserTransfer(
+  workspaceId: mongoose.Types.ObjectId,
+  transferId: string,
+) {
   await connectDB();
   if (!mongoose.isValidObjectId(transferId)) {
     throw new ValidationError("Invalid transfer ID");
   }
-  const doc = await TransferJobModel.findOne({ _id: transferId, userId });
+  const doc = await TransferJobModel.findOne({ _id: transferId, workspaceId });
   if (!doc) {
     throw new NotFoundError("Transfer job not found");
   }
@@ -553,17 +679,21 @@ export async function cancelUserTransfer(userId: string, transferId: string) {
   doc.completedAt = new Date();
   await doc.save();
 
-  const connections = await StorageConnectionModel.find({ userId }).select("name").lean();
+  const connections = await StorageConnectionModel.find({ workspaceId }).select("name").lean();
   const nameMap = new Map(connections.map((c) => [c._id.toString(), c.name]));
   return serializeTransfer(doc, nameMap);
 }
 
-export async function retryUserTransfer(userId: string, transferId: string) {
+export async function retryUserTransfer(
+  userId: string,
+  workspaceId: mongoose.Types.ObjectId,
+  transferId: string,
+) {
   await connectDB();
   if (!mongoose.isValidObjectId(transferId)) {
     throw new ValidationError("Invalid transfer ID");
   }
-  const doc = await TransferJobModel.findOne({ _id: transferId, userId });
+  const doc = await TransferJobModel.findOne({ _id: transferId, workspaceId });
   if (!doc) {
     throw new NotFoundError("Transfer job not found");
   }
@@ -571,28 +701,43 @@ export async function retryUserTransfer(userId: string, transferId: string) {
     throw new ValidationError("Only failed or cancelled transfers can be retried");
   }
 
+  const entitlements = await checkEntitlement(
+    workspaceId,
+    "crossProviderTransfer",
+    "cross-provider transfers",
+  );
+  await checkUsageLimit(workspaceId, "active_transfers", 1, userId);
+
   doc.status = "queued";
   doc.error = undefined;
   doc.progress = doc.partialCompletion ? 95 : 0;
   doc.completedAt = undefined;
   await doc.save();
 
+  const idStr = doc._id.toString();
   const enqueued = await enqueueTransferJob({
-    transferJobId: doc._id.toString(),
-    userId,
+    transferJobId: idStr,
+    ownerId: userId,
+    workspaceId: workspaceId.toString(),
+    idempotencyKey: doc.idempotencyKey ?? idStr,
+    createdAt: new Date().toISOString(),
+    priorityQueue: entitlements.features.priorityQueue,
   });
 
-  const connections = await StorageConnectionModel.find({ userId }).select("name").lean();
+  const connections = await StorageConnectionModel.find({ workspaceId }).select("name").lean();
   const nameMap = new Map(connections.map((c) => [c._id.toString(), c.name]));
   return { transfer: serializeTransfer(doc, nameMap), enqueued };
 }
 
-export async function deleteUserTransferRecord(userId: string, transferId: string) {
+export async function deleteUserTransferRecord(
+  workspaceId: mongoose.Types.ObjectId,
+  transferId: string,
+) {
   await connectDB();
   if (!mongoose.isValidObjectId(transferId)) {
     throw new ValidationError("Invalid transfer ID");
   }
-  const doc = await TransferJobModel.findOne({ _id: transferId, userId });
+  const doc = await TransferJobModel.findOne({ _id: transferId, workspaceId });
   if (!doc) {
     throw new NotFoundError("Transfer job not found");
   }
@@ -600,6 +745,6 @@ export async function deleteUserTransferRecord(userId: string, transferId: strin
     throw new ValidationError("Cancel an active transfer before removing its record");
   }
 
-  await TransferJobModel.deleteOne({ _id: doc._id, userId });
+  await TransferJobModel.deleteOne({ _id: doc._id, workspaceId });
   return { deleted: true, id: doc._id.toString() };
 }

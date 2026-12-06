@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
+import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { bulkDeleteItems } from "@/modules/files/file.service";
 
 const bulkDeleteSchema = z.object({
@@ -17,12 +18,17 @@ const bulkDeleteSchema = z.object({
 
 export async function POST(request: Request) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
+    await enforceApiRateLimit(request, "files:bulk-delete", ctx.workspaceIdStr, {
+      limit: 20,
+      windowSeconds: 60,
+    });
     const body: unknown = await request.json();
     const parsed = bulkDeleteSchema.parse(body);
 
     const report = await bulkDeleteItems({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       items: parsed.items,
     });
     return apiOk(report);

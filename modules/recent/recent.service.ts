@@ -1,17 +1,21 @@
+import type mongoose from "mongoose";
 import { connectDB } from "@/lib/db/mongoose";
 import { FavoriteModel } from "@/models/favorite.model";
 import { RecentFileModel } from "@/models/recent-file.model";
 import { StorageConnectionModel } from "@/models/storage-connection.model";
+import { checkEntitlement } from "@/modules/entitlements/entitlement.service";
 
-export async function listRecentFiles(userId: string, limit = 50) {
+export async function listRecentFiles(workspaceId: mongoose.Types.ObjectId, limit = 50) {
   await connectDB();
+  await checkEntitlement(workspaceId, "recentFiles", "Recent Files");
+
   const [recentDocs, connections, favorites] = await Promise.all([
-    RecentFileModel.find({ userId })
+    RecentFileModel.find({ workspaceId })
       .sort({ accessedAt: -1 })
       .limit(Math.min(Math.max(limit, 1), 100))
       .lean(),
-    StorageConnectionModel.find({ userId, status: { $ne: "disconnected" } }).lean(),
-    FavoriteModel.find({ userId }).select("connectionId providerFileId").lean(),
+    StorageConnectionModel.find({ workspaceId, status: { $ne: "disconnected" } }).lean(),
+    FavoriteModel.find({ workspaceId }).select("connectionId providerFileId").lean(),
   ]);
 
   const connMap = new Map(connections.map((c) => [c._id.toString(), c]));
@@ -29,7 +33,9 @@ export async function listRecentFiles(userId: string, limit = 50) {
         connectionName: conn?.name ?? "Unknown Storage",
         provider: conn?.provider ?? "s3",
         providerPreset:
-          typeof conn?.providerConfig?.preset === "string" ? conn.providerConfig.preset : undefined,
+          typeof conn?.providerConfig?.preset === "string"
+            ? conn.providerConfig.preset
+            : undefined,
         providerFileId: doc.providerFileId,
         name: doc.name,
         isFolder: doc.isFolder,

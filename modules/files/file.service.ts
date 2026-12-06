@@ -8,11 +8,19 @@ import { RecentFileModel } from "@/models/recent-file.model";
 import { StorageConnectionModel } from "@/models/storage-connection.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { resolveOwnedConnectionAdapter } from "@/modules/connections/connection.service";
-import type { DownloadAccessResult, ProviderFile } from "@/providers/contracts/storage-provider";
+import {
+  checkEntitlement,
+  checkUsageLimit,
+} from "@/modules/entitlements/entitlement.service";
+import { recordUsage } from "@/modules/usage/usage.service";
+import type {
+  DownloadAccessResult,
+  ProviderFile,
+} from "@/providers/contracts/storage-provider";
 import { assertCapability } from "@/providers/registry";
 
 export interface ExplorerFileItem {
-  id: string; // composite "<connectionId>::<providerFileId>" for UI keys
+  id: string;
   connectionId: string;
   connectionName: string;
   provider: ProviderType;
@@ -35,6 +43,7 @@ export interface ExplorerFileItem {
 
 export async function upsertFilesIntoCache(
   userId: string,
+  workspaceId: mongoose.Types.ObjectId,
   connectionId: mongoose.Types.ObjectId,
   items: ProviderFile[],
 ): Promise<void> {
@@ -42,10 +51,11 @@ export async function upsertFilesIntoCache(
   const now = new Date();
   const operations = items.map((item) => ({
     updateOne: {
-      filter: { connectionId, providerFileId: item.providerFileId },
+      filter: { workspaceId, connectionId, providerFileId: item.providerFileId },
       update: {
         $set: {
           userId,
+          workspaceId,
           connectionId,
           providerFileId: item.providerFileId,
           parentId: item.parentId,
@@ -72,21 +82,21 @@ export async function upsertFilesIntoCache(
 
 export async function recordRecentAccess(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: mongoose.Types.ObjectId;
-  file: Pick<
-    ProviderFile,
-    "providerFileId" | "name" | "isFolder" | "mimeType" | "size" | "parentId"
-  >;
+  file: Pick<ProviderFile, "providerFileId" | "name" | "isFolder" | "mimeType" | "size" | "parentId">;
   action: "view" | "preview" | "download" | "upload" | "rename";
 }): Promise<void> {
   await RecentFileModel.updateOne(
     {
-      userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: params.connectionId,
       providerFileId: params.file.providerFileId,
     },
     {
       $set: {
+        userId: params.userId,
+        workspaceId: params.workspaceId,
         name: params.file.name,
         isFolder: params.file.isFolder,
         mimeType: params.file.mimeType,
@@ -102,6 +112,7 @@ export async function recordRecentAccess(params: {
 
 export async function listConnectionFiles(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   parentId?: string;
   pageToken?: string;
@@ -118,7 +129,7 @@ export async function listConnectionFiles(params: {
   };
 }> {
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     params.connectionId,
   );
 
@@ -128,12 +139,11 @@ export async function listConnectionFiles(params: {
     pageSize: params.pageSize ?? 100,
   });
 
-  // Update metadata cache asynchronously/synchronously so Search and All Files stay fresh
-  await upsertFilesIntoCache(params.userId, connection._id, result.items);
+  await upsertFilesIntoCache(params.userId, params.workspaceId, connection._id, result.items);
 
   const fileIds = result.items.map((item) => item.providerFileId);
   const favorites = await FavoriteModel.find({
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: connection._id,
     providerFileId: { $in: fileIds },
   })
@@ -183,7 +193,7 @@ export async function listConnectionFiles(params: {
 }
 
 export async function listAllIndexedFiles(params: {
-  userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   provider?: ProviderType;
   type?: "all" | "folder" | "file";
   sortBy?: "name" | "modifiedAt" | "size";
@@ -199,12 +209,13 @@ export async function listAllIndexedFiles(params: {
   lastCachedAt?: string;
 }> {
   await connectDB();
+  await checkEntitlement(params.workspaceId, "unifiedExplorer", "Unified Explorer");
 
   const page = Math.max(params.page ?? 1, 1);
   const pageSize = Math.min(Math.max(params.pageSize ?? 50, 1), 100);
 
   const connectionFilter: Record<string, unknown> = {
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     status: { $ne: "disconnected" },
   };
   if (params.provider) {
@@ -226,7 +237,7 @@ export async function listAllIndexedFiles(params: {
   }
 
   const query: Record<string, unknown> = {
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: { $in: connIds },
     trashed: false,
   };
@@ -251,27 +262,27 @@ export async function listAllIndexedFiles(params: {
       .limit(pageSize)
       .lean(),
     FileCacheModel.countDocuments(query),
-    FileCacheModel.findOne({ userId: params.userId, connectionId: { $in: connIds } })
+    FileCacheModel.findOne({ workspaceId: params.workspaceId, connectionId: { $in: connIds } })
       .sort({ cachedAt: -1 })
       .select("cachedAt")
       .lean(),
   ]);
 
   const favDocs = await FavoriteModel.find({
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: { $in: connIds },
   })
     .select("connectionId providerFileId")
     .lean();
-  const favKeySet = new Set(
-    favDocs.map((f) => `${f.connectionId.toString()}::${f.providerFileId}`),
-  );
+  const favKeySet = new Set(favDocs.map((f) => `${f.connectionId.toString()}::${f.providerFileId}`));
 
   const items: ExplorerFileItem[] = docs.map((doc) => {
     const connIdStr = doc.connectionId.toString();
     const conn = connMap.get(connIdStr);
     const preset =
-      typeof conn?.providerConfig?.preset === "string" ? conn.providerConfig.preset : undefined;
+      typeof conn?.providerConfig?.preset === "string"
+        ? conn.providerConfig.preset
+        : undefined;
     const compositeId = `${connIdStr}::${doc.providerFileId}`;
 
     return {
@@ -309,18 +320,19 @@ export async function listAllIndexedFiles(params: {
 
 export async function getFileMetadata(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   providerFileId: string;
 }): Promise<ExplorerFileItem> {
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     params.connectionId,
   );
   const meta = await adapter.getMetadata(params.providerFileId);
-  await upsertFilesIntoCache(params.userId, connection._id, [meta]);
+  await upsertFilesIntoCache(params.userId, params.workspaceId, connection._id, [meta]);
 
   const fav = await FavoriteModel.exists({
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: connection._id,
     providerFileId: meta.providerFileId,
   });
@@ -356,12 +368,15 @@ export async function getFileMetadata(params: {
 
 export async function getFileDownload(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   providerFileId: string;
   inline?: boolean;
 }): Promise<{ access: DownloadAccessResult; metadata: ProviderFile }> {
+  await checkEntitlement(params.workspaceId, "download", "file downloads");
+
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     params.connectionId,
   );
   const metadata = await adapter.getMetadata(params.providerFileId);
@@ -371,81 +386,99 @@ export async function getFileDownload(params: {
 
   const access = await adapter.getDownloadAccess(params.providerFileId, params.inline);
 
-  await recordRecentAccess({
-    userId: params.userId,
-    connectionId: connection._id,
-    file: metadata,
-    action: params.inline ? "preview" : "download",
-  });
-
-  await recordActivity({
-    userId: params.userId,
-    connectionId: connection._id,
-    action: params.inline ? "file.preview" : "file.download",
-    resourceType: "file",
-    resourceId: metadata.providerFileId,
-    resourceName: metadata.name,
-    status: "success",
-  });
+  await Promise.all([
+    recordRecentAccess({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      connectionId: connection._id,
+      file: metadata,
+      action: params.inline ? "preview" : "download",
+    }),
+    recordActivity({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      connectionId: connection._id,
+      action: params.inline ? "file.preview" : "file.download",
+      resourceType: "file",
+      resourceId: metadata.providerFileId,
+      resourceName: metadata.name,
+      status: "success",
+    }),
+  ]);
 
   return { access, metadata };
 }
 
 export async function createFolder(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   parentId?: string;
   name: string;
 }): Promise<ProviderFile> {
+  await checkUsageLimit(params.workspaceId, "file_operations", 1, params.userId);
+
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     params.connectionId,
   );
   assertCapability(adapter.capabilities, "supportsFolders", "creating folders");
 
   const folder = await adapter.createFolder(params.name, params.parentId);
-  await upsertFilesIntoCache(params.userId, connection._id, [folder]);
+  await upsertFilesIntoCache(params.userId, params.workspaceId, connection._id, [folder]);
 
-  await recordActivity({
-    userId: params.userId,
-    connectionId: connection._id,
-    action: "folder.create",
-    resourceType: "folder",
-    resourceId: folder.providerFileId,
-    resourceName: folder.name,
-    status: "success",
-  });
+  await Promise.all([
+    recordUsage({
+      ownerId: params.userId,
+      workspaceId: params.workspaceId,
+      metric: "file_operations",
+      amount: 1,
+      source: "folder.create",
+    }),
+    recordActivity({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      connectionId: connection._id,
+      action: "folder.create",
+      resourceType: "folder",
+      resourceId: folder.providerFileId,
+      resourceName: folder.name,
+      status: "success",
+    }),
+  ]);
 
   return folder;
 }
 
 export async function renameItem(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   providerFileId: string;
   newName: string;
 }): Promise<ProviderFile> {
+  await checkUsageLimit(params.workspaceId, "file_operations", 1, params.userId);
+
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     params.connectionId,
   );
 
   const renamed = await adapter.renameItem(params.providerFileId, params.newName);
 
-  // Sync cache, favorites, and recent references if providerFileId changed (e.g., S3 keys)
   if (renamed.providerFileId !== params.providerFileId) {
     await FileCacheModel.deleteOne({
-      userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: connection._id,
       providerFileId: params.providerFileId,
     });
   }
-  await upsertFilesIntoCache(params.userId, connection._id, [renamed]);
+  await upsertFilesIntoCache(params.userId, params.workspaceId, connection._id, [renamed]);
 
   await Promise.all([
     FavoriteModel.updateOne(
       {
-        userId: params.userId,
+        workspaceId: params.workspaceId,
         connectionId: connection._id,
         providerFileId: params.providerFileId,
       },
@@ -458,33 +491,44 @@ export async function renameItem(params: {
     ),
     recordRecentAccess({
       userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: connection._id,
       file: renamed,
       action: "rename",
     }),
+    recordUsage({
+      ownerId: params.userId,
+      workspaceId: params.workspaceId,
+      metric: "file_operations",
+      amount: 1,
+      source: "file.rename",
+    }),
+    recordActivity({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      connectionId: connection._id,
+      action: renamed.isFolder ? "folder.rename" : "file.rename",
+      resourceType: renamed.isFolder ? "folder" : "file",
+      resourceId: renamed.providerFileId,
+      resourceName: renamed.name,
+      status: "success",
+      details: { previousId: params.providerFileId },
+    }),
   ]);
-
-  await recordActivity({
-    userId: params.userId,
-    connectionId: connection._id,
-    action: renamed.isFolder ? "folder.rename" : "file.rename",
-    resourceType: renamed.isFolder ? "folder" : "file",
-    resourceId: renamed.providerFileId,
-    resourceName: renamed.name,
-    status: "success",
-    details: { previousId: params.providerFileId },
-  });
 
   return renamed;
 }
 
 export async function deleteItem(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   providerFileId: string;
 }): Promise<void> {
+  await checkUsageLimit(params.workspaceId, "file_operations", 1, params.userId);
+
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     params.connectionId,
   );
 
@@ -501,7 +545,7 @@ export async function deleteItem(params: {
   await adapter.deleteItem(params.providerFileId);
 
   const cacheFilter: Record<string, unknown> = {
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: connection._id,
   };
   if (isFolder && connection.provider === "s3") {
@@ -514,30 +558,38 @@ export async function deleteItem(params: {
   await Promise.all([
     FileCacheModel.deleteMany(cacheFilter),
     FavoriteModel.deleteMany({
-      userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: connection._id,
       providerFileId: params.providerFileId,
     }),
     RecentFileModel.deleteMany({
-      userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: connection._id,
       providerFileId: params.providerFileId,
     }),
+    recordUsage({
+      ownerId: params.userId,
+      workspaceId: params.workspaceId,
+      metric: "file_operations",
+      amount: 1,
+      source: isFolder ? "folder.delete" : "file.delete",
+    }),
+    recordActivity({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      connectionId: connection._id,
+      action: isFolder ? "folder.delete" : "file.delete",
+      resourceType: isFolder ? "folder" : "file",
+      resourceId: params.providerFileId,
+      resourceName: itemName,
+      status: "success",
+    }),
   ]);
-
-  await recordActivity({
-    userId: params.userId,
-    connectionId: connection._id,
-    action: isFolder ? "folder.delete" : "file.delete",
-    resourceType: isFolder ? "folder" : "file",
-    resourceId: params.providerFileId,
-    resourceName: itemName,
-    status: "success",
-  });
 }
 
 export async function bulkDeleteItems(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   items: Array<{ connectionId: string; providerFileId: string }>;
 }): Promise<{
   results: Array<{
@@ -549,6 +601,8 @@ export async function bulkDeleteItems(params: {
   succeeded: number;
   failed: number;
 }> {
+  await checkUsageLimit(params.workspaceId, "file_operations", params.items.length, params.userId);
+
   const results: Array<{
     connectionId: string;
     providerFileId: string;
@@ -560,6 +614,7 @@ export async function bulkDeleteItems(params: {
     try {
       await deleteItem({
         userId: params.userId,
+        workspaceId: params.workspaceId,
         connectionId: item.connectionId,
         providerFileId: item.providerFileId,
       });

@@ -1,5 +1,5 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { cancelConnectionSync } from "@/modules/indexing/indexing.service";
 
 export async function POST(
@@ -7,9 +7,9 @@ export async function POST(
   context: { params: Promise<{ connectionId: string }> },
 ) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const { connectionId } = await context.params;
-    const result = await cancelConnectionSync(user.id, connectionId);
+    const result = await cancelConnectionSync(ctx.workspaceId, connectionId);
     return apiOk(result);
   } catch (error) {
     return handleApiError(error);

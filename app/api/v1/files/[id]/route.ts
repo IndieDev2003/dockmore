@@ -1,12 +1,21 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { ValidationError } from "@/lib/errors";
+import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { renameItemSchema } from "@/lib/validation/schemas";
-import { deleteItem, getFileMetadata, renameItem } from "@/modules/files/file.service";
+import {
+  deleteItem,
+  getFileMetadata,
+  renameItem,
+} from "@/modules/files/file.service";
 
-export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
+    await enforceApiRateLimit(request, "files:get", ctx.workspaceIdStr);
     const { id } = await context.params;
     const providerFileId = decodeURIComponent(id);
     const connectionId = new URL(request.url).searchParams.get("connectionId")?.trim();
@@ -15,7 +24,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     }
 
     const file = await getFileMetadata({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       connectionId,
       providerFileId,
     });
@@ -25,16 +35,24 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   }
 }
 
-export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
+    await enforceApiRateLimit(request, "files:rename", ctx.workspaceIdStr, {
+      limit: 60,
+      windowSeconds: 60,
+    });
     const { id } = await context.params;
     const providerFileId = decodeURIComponent(id);
     const body: unknown = await request.json();
     const parsed = renameItemSchema.parse(body);
 
     const file = await renameItem({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       connectionId: parsed.connectionId,
       providerFileId,
       newName: parsed.name,
@@ -45,9 +63,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   }
 }
 
-export async function DELETE(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function DELETE(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
+    await enforceApiRateLimit(request, "files:delete", ctx.workspaceIdStr, {
+      limit: 60,
+      windowSeconds: 60,
+    });
     const { id } = await context.params;
     const providerFileId = decodeURIComponent(id);
     const connectionId = new URL(request.url).searchParams.get("connectionId")?.trim();
@@ -56,7 +81,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     }
 
     await deleteItem({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       connectionId,
       providerFileId,
     });

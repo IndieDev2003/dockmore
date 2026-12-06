@@ -124,6 +124,52 @@ export class RateLimitError extends AppError {
   }
 }
 
+export class EntitlementError extends AppError {
+  constructor(
+    message: string,
+    details: {
+      feature: string;
+      currentPlan: string;
+      upgradeRecommended?: boolean;
+    },
+  ) {
+    super({
+      code: "PLAN_UPGRADE_REQUIRED",
+      message,
+      statusCode: 403,
+      category: "authorization",
+      details: {
+        ...details,
+        upgradeRecommended: details.upgradeRecommended ?? true,
+      },
+    });
+  }
+}
+
+export class UsageLimitError extends AppError {
+  constructor(
+    message: string,
+    details: {
+      metric: string;
+      currentUsage: number;
+      limit: number;
+      resetAt?: string | null;
+      upgradeRecommended?: boolean;
+    },
+  ) {
+    super({
+      code: "USAGE_LIMIT_REACHED",
+      message,
+      statusCode: 429,
+      category: "rate_limit",
+      details: {
+        ...details,
+        upgradeRecommended: details.upgradeRecommended ?? true,
+      },
+    });
+  }
+}
+
 export class ProviderError extends AppError {
   constructor(
     message = "Storage provider request failed",

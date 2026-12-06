@@ -4,6 +4,7 @@ export type SyncJobStatus = "queued" | "running" | "completed" | "failed" | "can
 
 export interface SyncJobAttrs {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: mongoose.Types.ObjectId;
   mode: "manual" | "scheduled" | "event";
   status: SyncJobStatus;
@@ -23,6 +24,12 @@ export interface SyncJobDocument extends SyncJobAttrs, Document {
 const SyncJobSchema = new Schema<SyncJobDocument>(
   {
     userId: { type: String, required: true, index: true },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true,
+    },
     connectionId: {
       type: Schema.Types.ObjectId,
       ref: "StorageConnection",
@@ -49,7 +56,7 @@ const SyncJobSchema = new Schema<SyncJobDocument>(
   },
 );
 
-SyncJobSchema.index({ userId: 1, connectionId: 1, createdAt: -1 });
+SyncJobSchema.index({ workspaceId: 1, connectionId: 1, createdAt: -1 });
 
 export const SyncJobModel: Model<SyncJobDocument> =
   mongoose.models.SyncJob || mongoose.model<SyncJobDocument>("SyncJob", SyncJobSchema);

@@ -5,45 +5,57 @@ import { ActivityLogModel } from "@/models/activity-log.model";
 
 export interface RecordActivityInput {
   userId: string;
+  workspaceId?: string | mongoose.Types.ObjectId;
   connectionId?: string | mongoose.Types.ObjectId;
   action: string;
-  resourceType: "connection" | "file" | "folder" | "transfer" | "sync" | "account";
+  resourceType:
+    | "connection"
+    | "file"
+    | "folder"
+    | "transfer"
+    | "sync"
+    | "account"
+    | "billing"
+    | "workspace"
+    | "admin";
   resourceId?: string;
   resourceName?: string;
   status: "success" | "failure";
   details?: Record<string, unknown>;
 }
 
+function toObjectId(val?: string | mongoose.Types.ObjectId): mongoose.Types.ObjectId | undefined {
+  if (!val) return undefined;
+  if (val instanceof mongoose.Types.ObjectId) return val;
+  return mongoose.isValidObjectId(val) ? new mongoose.Types.ObjectId(val) : undefined;
+}
+
 export async function recordActivity(input: RecordActivityInput): Promise<void> {
   try {
     await connectDB();
-    const connObjId =
-      typeof input.connectionId === "string" && mongoose.isValidObjectId(input.connectionId)
-        ? new mongoose.Types.ObjectId(input.connectionId)
-        : input.connectionId instanceof mongoose.Types.ObjectId
-          ? input.connectionId
-          : undefined;
 
     await ActivityLogModel.create({
       userId: input.userId,
-      connectionId: connObjId,
+      workspaceId: toObjectId(input.workspaceId),
+      connectionId: toObjectId(input.connectionId),
       action: input.action,
       resourceType: input.resourceType,
       resourceId: input.resourceId,
       resourceName: input.resourceName,
       status: input.status,
-      details: input.details
-        ? (logger.redact(input.details) as Record<string, unknown>)
-        : undefined,
+      details: input.details ? (logger.redact(input.details) as Record<string, unknown>) : undefined,
     });
   } catch (error) {
     logger.warn("Failed to persist activity log entry", { action: input.action, error });
   }
 }
 
-export async function listRecentActivity(userId: string, limit = 20) {
+export async function listRecentActivity(
+  workspaceId: mongoose.Types.ObjectId,
+  limit = 20,
+) {
   await connectDB();
-  const docs = await ActivityLogModel.find({ userId })
+  const docs = await ActivityLogModel.find({ workspaceId })
     .sort({ createdAt: -1 })
     .limit(Math.min(Math.max(limit, 1), 100))
     .lean();

@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { decryptCredentials } from "@/lib/crypto/encryption";
 import { logger } from "@/lib/logger";
 import { createOrUpdateGoogleDriveConnection } from "@/modules/connections/connection.service";
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? new URL(request.url).origin;
 
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const url = new URL(request.url);
     const oauthError = url.searchParams.get("error");
     if (oauthError) {
@@ -50,8 +50,9 @@ export async function GET(request: Request) {
       state: string;
       codeVerifier: string;
       customName?: string;
+      workspaceId?: string;
       issuedAt: number;
-    }>(rawCookie, `dockmore:oauth:google:${user.id}`);
+    }>(rawCookie, `dockmore:oauth:google:${ctx.user.id}`);
 
     const a = Buffer.from(stored.state, "utf8");
     const b = Buffer.from(returnedState, "utf8");
@@ -68,7 +69,8 @@ export async function GET(request: Request) {
     });
 
     const connection = await createOrUpdateGoogleDriveConnection({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       credentials,
       customName: stored.customName,
     });

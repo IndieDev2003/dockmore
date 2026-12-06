@@ -1,16 +1,23 @@
+import type mongoose from "mongoose";
 import { connectDB } from "@/lib/db/mongoose";
 import { FileCacheModel } from "@/models/file-cache.model";
+import { NotificationModel } from "@/models/notification.model";
 import { StorageConnectionModel } from "@/models/storage-connection.model";
 import { TransferJobModel } from "@/models/transfer-job.model";
+import { UserProfileModel } from "@/models/user-profile.model";
 import { listRecentActivity } from "@/modules/activity/activity.service";
 import {
   resolveOwnedConnectionAdapter,
   serializeConnection,
 } from "@/modules/connections/connection.service";
 import { listRecentFiles } from "@/modules/recent/recent.service";
+import { getWorkspaceUsageSummary } from "@/modules/usage/usage.service";
 import type { QuotaInfo } from "@/providers/contracts/storage-provider";
 
-export async function getDashboardSummary(userId: string) {
+export async function getDashboardSummary(
+  userId: string,
+  workspaceId: mongoose.Types.ObjectId,
+) {
   await connectDB();
 
   const [
@@ -20,17 +27,20 @@ export async function getDashboardSummary(userId: string) {
     transferStatsAgg,
     recentActivity,
     recentFiles,
+    usageSummary,
+    profile,
+    unreadNotifications,
   ] = await Promise.all([
-    StorageConnectionModel.find({ userId, status: { $ne: "disconnected" } })
+    StorageConnectionModel.find({ workspaceId, status: { $ne: "disconnected" } })
       .sort({ createdAt: -1 })
       .lean(),
-    FileCacheModel.countDocuments({ userId, trashed: false, isFolder: false }),
+    FileCacheModel.countDocuments({ workspaceId, trashed: false, isFolder: false }),
     FileCacheModel.aggregate<{
       _id: string;
       indexedBytes: number;
       fileCount: number;
     }>([
-      { $match: { userId, trashed: false, isFolder: false } },
+      { $match: { workspaceId, trashed: false, isFolder: false } },
       {
         $group: {
           _id: { $toString: "$connectionId" },
@@ -40,11 +50,14 @@ export async function getDashboardSummary(userId: string) {
       },
     ]),
     TransferJobModel.aggregate<{ _id: string; count: number }>([
-      { $match: { userId } },
+      { $match: { workspaceId } },
       { $group: { _id: "$status", count: { $sum: 1 } } },
     ]),
-    listRecentActivity(userId, 12),
-    listRecentFiles(userId, 8),
+    listRecentActivity(workspaceId, 12),
+    listRecentFiles(workspaceId, 8).catch(() => []),
+    getWorkspaceUsageSummary(workspaceId),
+    UserProfileModel.findOne({ userId }).select("onboardingCompleted").lean(),
+    NotificationModel.countDocuments({ workspaceId, read: false }),
   ]);
 
   const indexedByConn = new Map(indexedBytesAgg.map((entry) => [entry._id, entry]));
@@ -58,7 +71,6 @@ export async function getDashboardSummary(userId: string) {
   const completedTransfers = transferCounts.get("completed") ?? 0;
   const failedTransfers = transferCounts.get("failed") ?? 0;
 
-  // Query real provider quotas only for providers that declare supportsQuota=true; never invent values.
   const providerBreakdown = await Promise.all(
     connections.map(async (conn) => {
       const id = conn._id.toString();
@@ -68,7 +80,7 @@ export async function getDashboardSummary(userId: string) {
       let quota: QuotaInfo = { available: false };
       if (conn.capabilities?.supportsQuota && conn.status === "active") {
         try {
-          const { adapter } = await resolveOwnedConnectionAdapter(userId, id);
+          const { adapter } = await resolveOwnedConnectionAdapter(workspaceId, id);
           quota = await adapter.getQuota();
         } catch {
           quota = { available: false };
@@ -96,7 +108,10 @@ export async function getDashboardSummary(userId: string) {
       totalConnections: connections.length,
       activeConnections: connections.filter((c) => c.status === "active").length,
       unhealthyConnections: connections.filter(
-        (c) => c.status === "error" || c.status === "expired",
+        (c) =>
+          c.status === "error" ||
+          c.status === "expired" ||
+          c.status === "reauthorization_required",
       ).length,
       totalIndexedFiles: indexedFileCount,
       totalIndexedBytes,
@@ -105,6 +120,9 @@ export async function getDashboardSummary(userId: string) {
       failedTransfers,
       lastSyncedAt: syncDates[0]?.toISOString() ?? null,
     },
+    onboardingCompleted: Boolean(profile?.onboardingCompleted),
+    unreadNotifications,
+    usageSummary,
     providerBreakdown,
     recentFiles,
     recentActivity,

@@ -1,16 +1,17 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { uploadCompleteSchema } from "@/lib/validation/schemas";
 import { completeUploadSession } from "@/modules/uploads/upload.service";
 
 export async function POST(request: Request) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const body: unknown = await request.json();
     const parsed = uploadCompleteSchema.parse(body);
 
     const file = await completeUploadSession({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       uploadSessionId: parsed.uploadSessionId,
       parts: parsed.parts,
     });

@@ -1,7 +1,12 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 import type { ProviderType } from "@/lib/validation/schemas";
 
-export type ConnectionStatus = "active" | "expired" | "error" | "disconnected";
+export type ConnectionStatus =
+  | "active"
+  | "expired"
+  | "error"
+  | "disconnected"
+  | "reauthorization_required";
 export type ConnectionAuthType = "credentials" | "oauth";
 
 export interface ProviderCapabilitiesDoc {
@@ -18,11 +23,13 @@ export interface ProviderCapabilitiesDoc {
 
 export interface StorageConnectionAttrs {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   provider: ProviderType;
   name: string;
   status: ConnectionStatus;
   authType: ConnectionAuthType;
   credentialsEncrypted: string;
+  credentialKeyVersion?: string;
   providerConfig: Record<string, unknown>;
   capabilities: ProviderCapabilitiesDoc;
   lastVerifiedAt?: Date;
@@ -39,6 +46,12 @@ export interface StorageConnectionDocument extends StorageConnectionAttrs, Docum
 const StorageConnectionSchema = new Schema<StorageConnectionDocument>(
   {
     userId: { type: String, required: true, index: true },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true,
+    },
     provider: {
       type: String,
       required: true,
@@ -48,7 +61,7 @@ const StorageConnectionSchema = new Schema<StorageConnectionDocument>(
     status: {
       type: String,
       required: true,
-      enum: ["active", "expired", "error", "disconnected"],
+      enum: ["active", "expired", "error", "disconnected", "reauthorization_required"],
       default: "active",
       index: true,
     },
@@ -58,6 +71,7 @@ const StorageConnectionSchema = new Schema<StorageConnectionDocument>(
       enum: ["credentials", "oauth"],
     },
     credentialsEncrypted: { type: String, required: true, select: false },
+    credentialKeyVersion: { type: String, default: "v1" },
     providerConfig: { type: Schema.Types.Mixed, default: {} },
     capabilities: {
       supportsFolders: { type: Boolean, default: true },
@@ -80,8 +94,9 @@ const StorageConnectionSchema = new Schema<StorageConnectionDocument>(
   },
 );
 
+StorageConnectionSchema.index({ workspaceId: 1, status: 1 });
+StorageConnectionSchema.index({ workspaceId: 1, provider: 1 });
 StorageConnectionSchema.index({ userId: 1, status: 1 });
-StorageConnectionSchema.index({ userId: 1, provider: 1 });
 
 export const StorageConnectionModel: Model<StorageConnectionDocument> =
   mongoose.models.StorageConnection ||

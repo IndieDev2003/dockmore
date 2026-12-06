@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { encryptCredentials } from "@/lib/crypto/encryption";
 import {
   buildGoogleAuthorizeUrl,
@@ -12,7 +12,7 @@ const OAUTH_STATE_COOKIE = "dockmore_google_oauth_state";
 
 export async function GET(request: Request) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const url = new URL(request.url);
     const customName = url.searchParams.get("name")?.trim() || undefined;
 
@@ -21,15 +21,15 @@ export async function GET(request: Request) {
 
     const authorizeUrl = buildGoogleAuthorizeUrl({ state, codeChallenge });
 
-    // Store encrypted state + PKCE verifier bound to userId in an HttpOnly cookie
     const encryptedStatePayload = encryptCredentials(
       {
         state,
         codeVerifier,
         customName,
+        workspaceId: ctx.workspaceIdStr,
         issuedAt: Date.now(),
       },
-      `dockmore:oauth:google:${user.id}`,
+      `dockmore:oauth:google:${ctx.user.id}`,
     );
 
     const response = NextResponse.redirect(authorizeUrl);
@@ -38,7 +38,7 @@ export async function GET(request: Request) {
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/api/v1/connections/google/callback",
-      maxAge: 10 * 60, // 10 minutes
+      maxAge: 10 * 60,
     });
 
     return response;

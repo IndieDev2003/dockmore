@@ -5,10 +5,11 @@ import type { ProviderType } from "@/lib/validation/schemas";
 import { FavoriteModel } from "@/models/favorite.model";
 import { FileCacheModel } from "@/models/file-cache.model";
 import { StorageConnectionModel } from "@/models/storage-connection.model";
+import { checkEntitlement } from "@/modules/entitlements/entitlement.service";
 import type { ExplorerFileItem } from "@/modules/files/file.service";
 
 export interface SearchIndexedParams {
-  userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   q?: string;
   connectionId?: string;
   provider?: ProviderType;
@@ -27,12 +28,27 @@ function escapeRegex(input: string): string {
 
 export async function searchIndexedFiles(params: SearchIndexedParams) {
   await connectDB();
+  await checkEntitlement(params.workspaceId, "searchEnabled", "Unified Search");
+
+  const hasAdvancedFilters =
+    params.minSize !== undefined ||
+    params.maxSize !== undefined ||
+    Boolean(params.modifiedAfter) ||
+    Boolean(params.modifiedBefore);
+
+  if (hasAdvancedFilters) {
+    await checkEntitlement(
+      params.workspaceId,
+      "advancedSearchEnabled",
+      "Advanced Search Filters (size and date ranges)",
+    );
+  }
 
   const page = Math.max(params.page ?? 1, 1);
   const pageSize = Math.min(Math.max(params.pageSize ?? 50, 1), 100);
 
   const connFilter: Record<string, unknown> = {
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     status: { $ne: "disconnected" },
   };
   if (params.provider) {
@@ -65,7 +81,7 @@ export async function searchIndexedFiles(params: SearchIndexedParams) {
   }
 
   const query: Record<string, unknown> = {
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: { $in: connIds },
     trashed: false,
   };
@@ -130,22 +146,22 @@ export async function searchIndexedFiles(params: SearchIndexedParams) {
       .lean(),
     FileCacheModel.countDocuments(query),
     FavoriteModel.find({
-      userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: { $in: connIds },
     })
       .select("connectionId providerFileId")
       .lean(),
   ]);
 
-  const favKeySet = new Set(
-    favDocs.map((f) => `${f.connectionId.toString()}::${f.providerFileId}`),
-  );
+  const favKeySet = new Set(favDocs.map((f) => `${f.connectionId.toString()}::${f.providerFileId}`));
 
   const items: ExplorerFileItem[] = docs.map((doc) => {
     const connIdStr = doc.connectionId.toString();
     const conn = connMap.get(connIdStr);
     const preset =
-      typeof conn?.providerConfig?.preset === "string" ? conn.providerConfig.preset : undefined;
+      typeof conn?.providerConfig?.preset === "string"
+        ? conn.providerConfig.preset
+        : undefined;
     const compositeId = `${connIdStr}::${doc.providerFileId}`;
 
     return {

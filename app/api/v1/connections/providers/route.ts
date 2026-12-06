@@ -1,10 +1,10 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { getProviderCatalog } from "@/providers/registry";
 
 export async function GET(request: Request) {
   try {
-    await requireSession(request);
+    await requireTenantContext(request);
     const providers = getProviderCatalog();
     return apiOk({ providers });
   } catch (error) {

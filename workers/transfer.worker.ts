@@ -16,10 +16,15 @@ export function startTransferWorker(connection: RedisConnectionConfig) {
       logger.info("Processing transfer job", {
         bullJobId: job.id,
         transferJobId: job.data.transferJobId,
+        workspaceId: job.data.workspaceId,
         attempt: job.attemptsMade + 1,
       });
 
-      await processTransferJobById(job.data.transferJobId, job.data.userId);
+      await processTransferJobById(
+        job.data.transferJobId,
+        job.data.workspaceId,
+        job.data.ownerId,
+      );
     },
     {
       connection,

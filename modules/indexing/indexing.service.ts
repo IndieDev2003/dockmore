@@ -7,23 +7,40 @@ import { StorageConnectionModel } from "@/models/storage-connection.model";
 import { SyncJobModel } from "@/models/sync-job.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { resolveOwnedConnectionAdapter } from "@/modules/connections/connection.service";
+import {
+  checkEntitlement,
+  checkUsageLimit,
+} from "@/modules/entitlements/entitlement.service";
 import { upsertFilesIntoCache } from "@/modules/files/file.service";
+import { recordUsage } from "@/modules/usage/usage.service";
 
 const MAX_INDEX_PAGES = 200;
 
 export async function runConnectionSync(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   mode?: "manual" | "scheduled" | "event";
   forceFull?: boolean;
 }) {
+  const mode = params.mode ?? "manual";
+  await checkEntitlement(params.workspaceId, "metadataSyncEnabled", "Metadata Synchronization");
+  if (mode === "scheduled") {
+    await checkEntitlement(
+      params.workspaceId,
+      "scheduledSyncEnabled",
+      "Scheduled Metadata Synchronization",
+    );
+  }
+  await checkUsageLimit(params.workspaceId, "sync_executions", 1, params.userId);
+
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     params.connectionId,
   );
 
   const previousCompleted = await SyncJobModel.findOne({
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: connection._id,
     status: "completed",
     cursor: { $exists: true, $ne: null },
@@ -33,8 +50,9 @@ export async function runConnectionSync(params: {
 
   const job = await SyncJobModel.create({
     userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: connection._id,
-    mode: params.mode ?? "manual",
+    mode,
     status: "running",
     filesProcessed: 0,
     startedAt: new Date(),
@@ -59,14 +77,16 @@ export async function runConnectionSync(params: {
         const toUpsert = page.changes
           .filter((c) => !c.removed && c.file)
           .map((c) => c.file as NonNullable<typeof c.file>);
-        const toRemove = page.changes.filter((c) => c.removed).map((c) => c.providerFileId);
+        const toRemove = page.changes
+          .filter((c) => c.removed)
+          .map((c) => c.providerFileId);
 
         if (toUpsert.length > 0) {
-          await upsertFilesIntoCache(params.userId, connection._id, toUpsert);
+          await upsertFilesIntoCache(params.userId, params.workspaceId, connection._id, toUpsert);
         }
         if (toRemove.length > 0) {
           await FileCacheModel.deleteMany({
-            userId: params.userId,
+            workspaceId: params.workspaceId,
             connectionId: connection._id,
             providerFileId: { $in: toRemove },
           });
@@ -80,7 +100,6 @@ export async function runConnectionSync(params: {
 
       finalCursor = cursor;
     } else {
-      // Full paginated reconciliation
       if (typeof adapter.getStartSyncCursor === "function") {
         finalCursor = await adapter.getStartSyncCursor().catch(() => undefined);
       }
@@ -90,7 +109,6 @@ export async function runConnectionSync(params: {
       let pages = 0;
 
       do {
-        // Check if job was cancelled mid-run
         const currentJob = await SyncJobModel.findById(job._id).select("status").lean();
         if (currentJob?.status === "cancelled") {
           return {
@@ -106,7 +124,7 @@ export async function runConnectionSync(params: {
           pageToken,
         });
 
-        await upsertFilesIntoCache(params.userId, connection._id, listed.items);
+        await upsertFilesIntoCache(params.userId, params.workspaceId, connection._id, listed.items);
         for (const item of listed.items) {
           seenFileIds.add(item.providerFileId);
         }
@@ -115,10 +133,9 @@ export async function runConnectionSync(params: {
         pages += 1;
       } while (pageToken && pages < MAX_INDEX_PAGES);
 
-      // Reconcile deleted items only when a full pass completed without hitting page cap
       if (!pageToken) {
         await FileCacheModel.deleteMany({
-          userId: params.userId,
+          workspaceId: params.workspaceId,
           connectionId: connection._id,
           providerFileId: { $nin: Array.from(seenFileIds) },
         });
@@ -133,23 +150,47 @@ export async function runConnectionSync(params: {
     await job.save();
 
     await StorageConnectionModel.updateOne(
-      { _id: connection._id, userId: params.userId },
+      { _id: connection._id, workspaceId: params.workspaceId },
       { $set: { lastSyncedAt: completedAt, status: "active", lastError: undefined } },
     );
 
-    await recordActivity({
-      userId: params.userId,
-      connectionId: connection._id,
-      action: "sync.completed",
-      resourceType: "sync",
-      resourceId: job._id.toString(),
-      resourceName: connection.name,
-      status: "success",
-      details: { filesProcessed, mode: job.mode },
-    });
+    const jobIdStr = job._id.toString();
+    await Promise.all([
+      recordUsage({
+        ownerId: params.userId,
+        workspaceId: params.workspaceId,
+        metric: "sync_executions",
+        amount: 1,
+        source: `sync.${job.mode}`,
+        referenceId: `sync:${jobIdStr}`,
+      }),
+      ...(filesProcessed > 0
+        ? [
+            recordUsage({
+              ownerId: params.userId,
+              workspaceId: params.workspaceId,
+              metric: "indexing_operations",
+              amount: filesProcessed,
+              source: `index.${job.mode}`,
+              referenceId: `index:${jobIdStr}`,
+            }),
+          ]
+        : []),
+      recordActivity({
+        userId: params.userId,
+        workspaceId: params.workspaceId,
+        connectionId: connection._id,
+        action: "sync.completed",
+        resourceType: "sync",
+        resourceId: jobIdStr,
+        resourceName: connection.name,
+        status: "success",
+        details: { filesProcessed, mode: job.mode },
+      }),
+    ]);
 
     return {
-      syncJobId: job._id.toString(),
+      syncJobId: jobIdStr,
       status: "completed" as const,
       filesProcessed,
       completedAt: completedAt.toISOString(),
@@ -168,6 +209,7 @@ export async function runConnectionSync(params: {
 
     await recordActivity({
       userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: connection._id,
       action: "sync.failed",
       resourceType: "sync",
@@ -181,7 +223,10 @@ export async function runConnectionSync(params: {
   }
 }
 
-export async function getConnectionSyncStatus(userId: string, connectionId: string) {
+export async function getConnectionSyncStatus(
+  workspaceId: mongoose.Types.ObjectId,
+  connectionId: string,
+) {
   await connectDB();
   if (!mongoose.isValidObjectId(connectionId)) {
     throw new ValidationError("Invalid connection ID");
@@ -189,8 +234,8 @@ export async function getConnectionSyncStatus(userId: string, connectionId: stri
   const objId = new mongoose.Types.ObjectId(connectionId);
 
   const [latestJobs, indexedCount] = await Promise.all([
-    SyncJobModel.find({ userId, connectionId: objId }).sort({ createdAt: -1 }).limit(5).lean(),
-    FileCacheModel.countDocuments({ userId, connectionId: objId, trashed: false }),
+    SyncJobModel.find({ workspaceId, connectionId: objId }).sort({ createdAt: -1 }).limit(5).lean(),
+    FileCacheModel.countDocuments({ workspaceId, connectionId: objId, trashed: false }),
   ]);
 
   return {
@@ -218,7 +263,32 @@ export async function getConnectionSyncStatus(userId: string, connectionId: stri
   };
 }
 
-export async function cancelConnectionSync(userId: string, connectionId: string) {
+export async function getWorkspaceSyncOverview(workspaceId: mongoose.Types.ObjectId) {
+  await connectDB();
+  const [recentJobs, totalIndexed] = await Promise.all([
+    SyncJobModel.find({ workspaceId }).sort({ createdAt: -1 }).limit(20).lean(),
+    FileCacheModel.countDocuments({ workspaceId, trashed: false }),
+  ]);
+
+  return {
+    totalIndexed,
+    recentJobs: recentJobs.map((j) => ({
+      id: j._id.toString(),
+      connectionId: j.connectionId.toString(),
+      mode: j.mode,
+      status: j.status,
+      filesProcessed: j.filesProcessed,
+      error: j.error,
+      startedAt: j.startedAt?.toISOString(),
+      completedAt: j.completedAt?.toISOString(),
+    })),
+  };
+}
+
+export async function cancelConnectionSync(
+  workspaceId: mongoose.Types.ObjectId,
+  connectionId: string,
+) {
   await connectDB();
   if (!mongoose.isValidObjectId(connectionId)) {
     throw new ValidationError("Invalid connection ID");
@@ -226,7 +296,7 @@ export async function cancelConnectionSync(userId: string, connectionId: string)
   const objId = new mongoose.Types.ObjectId(connectionId);
 
   const updated = await SyncJobModel.updateMany(
-    { userId, connectionId: objId, status: { $in: ["queued", "running"] } },
+    { workspaceId, connectionId: objId, status: { $in: ["queued", "running"] } },
     { $set: { status: "cancelled", completedAt: new Date() } },
   );
 

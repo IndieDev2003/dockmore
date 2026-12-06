@@ -1,11 +1,14 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { ValidationError } from "@/lib/errors";
 import { listConnectionFiles } from "@/modules/files/file.service";
 
-export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const { id } = await context.params;
     const parentId = decodeURIComponent(id);
     const { searchParams } = new URL(request.url);
@@ -18,7 +21,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const pageSize = Number.parseInt(searchParams.get("pageSize") ?? "100", 10);
 
     const result = await listConnectionFiles({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       connectionId,
       parentId: parentId === "root" ? undefined : parentId,
       pageToken,

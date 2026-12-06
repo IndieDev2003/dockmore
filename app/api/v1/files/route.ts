@@ -1,11 +1,16 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
+import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { providerTypeSchema } from "@/lib/validation/schemas";
-import { listAllIndexedFiles, listConnectionFiles } from "@/modules/files/file.service";
+import {
+  listAllIndexedFiles,
+  listConnectionFiles,
+} from "@/modules/files/file.service";
 
 export async function GET(request: Request) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
+    await enforceApiRateLimit(request, "files:list", ctx.workspaceIdStr);
     const { searchParams } = new URL(request.url);
     const connectionId = searchParams.get("connectionId")?.trim();
 
@@ -15,7 +20,8 @@ export async function GET(request: Request) {
       const pageSize = Number.parseInt(searchParams.get("pageSize") ?? "100", 10);
 
       const data = await listConnectionFiles({
-        userId: user.id,
+        userId: ctx.user.id,
+        workspaceId: ctx.workspaceId,
         connectionId,
         parentId,
         pageToken,
@@ -24,7 +30,6 @@ export async function GET(request: Request) {
       return apiOk(data);
     }
 
-    // Unified All Files view (indexed metadata across all connected providers)
     const providerRaw = searchParams.get("provider")?.trim();
     const provider = providerRaw ? providerTypeSchema.parse(providerRaw) : undefined;
     const typeRaw = searchParams.get("type");
@@ -39,7 +44,7 @@ export async function GET(request: Request) {
     const pageSize = Number.parseInt(searchParams.get("pageSize") ?? "50", 10);
 
     const data = await listAllIndexedFiles({
-      userId: user.id,
+      workspaceId: ctx.workspaceId,
       provider,
       type,
       sortBy,

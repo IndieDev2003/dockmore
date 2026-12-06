@@ -3,12 +3,15 @@ import { connectDB } from "@/lib/db/mongoose";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { FavoriteModel } from "@/models/favorite.model";
 import { StorageConnectionModel } from "@/models/storage-connection.model";
+import { checkEntitlement } from "@/modules/entitlements/entitlement.service";
 
-export async function listFavorites(userId: string) {
+export async function listFavorites(workspaceId: mongoose.Types.ObjectId) {
   await connectDB();
+  await checkEntitlement(workspaceId, "favorites", "Favorites");
+
   const [favorites, connections] = await Promise.all([
-    FavoriteModel.find({ userId }).sort({ createdAt: -1 }).limit(200).lean(),
-    StorageConnectionModel.find({ userId, status: { $ne: "disconnected" } }).lean(),
+    FavoriteModel.find({ workspaceId }).sort({ createdAt: -1 }).limit(200).lean(),
+    StorageConnectionModel.find({ workspaceId, status: { $ne: "disconnected" } }).lean(),
   ]);
 
   const connMap = new Map(connections.map((c) => [c._id.toString(), c]));
@@ -25,7 +28,9 @@ export async function listFavorites(userId: string) {
         connectionName: conn?.name ?? "Unknown Storage",
         provider: conn?.provider ?? "s3",
         providerPreset:
-          typeof conn?.providerConfig?.preset === "string" ? conn.providerConfig.preset : undefined,
+          typeof conn?.providerConfig?.preset === "string"
+            ? conn.providerConfig.preset
+            : undefined,
         providerFileId: f.providerFileId,
         name: f.name,
         isFolder: f.isFolder,
@@ -40,6 +45,7 @@ export async function listFavorites(userId: string) {
 
 export async function toggleFavorite(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   providerFileId: string;
   name: string;
@@ -49,6 +55,8 @@ export async function toggleFavorite(params: {
   parentId?: string;
 }): Promise<{ isFavorite: boolean }> {
   await connectDB();
+  await checkEntitlement(params.workspaceId, "favorites", "Favorites");
+
   if (!mongoose.isValidObjectId(params.connectionId)) {
     throw new ValidationError("Invalid connection ID");
   }
@@ -56,7 +64,7 @@ export async function toggleFavorite(params: {
 
   const owned = await StorageConnectionModel.exists({
     _id: connId,
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     status: { $ne: "disconnected" },
   });
   if (!owned) {
@@ -64,7 +72,7 @@ export async function toggleFavorite(params: {
   }
 
   const existing = await FavoriteModel.findOne({
-    userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: connId,
     providerFileId: params.providerFileId,
   });
@@ -76,6 +84,7 @@ export async function toggleFavorite(params: {
 
   await FavoriteModel.create({
     userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: connId,
     providerFileId: params.providerFileId,
     name: params.name,

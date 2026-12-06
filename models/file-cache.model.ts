@@ -2,6 +2,7 @@ import mongoose, { type Document, type Model, Schema } from "mongoose";
 
 export interface FileCacheAttrs {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: mongoose.Types.ObjectId;
   providerFileId: string;
   parentId?: string;
@@ -26,6 +27,12 @@ export interface FileCacheDocument extends FileCacheAttrs, Document {
 const FileCacheSchema = new Schema<FileCacheDocument>(
   {
     userId: { type: String, required: true, index: true },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true,
+    },
     connectionId: {
       type: Schema.Types.ObjectId,
       ref: "StorageConnection",
@@ -53,10 +60,10 @@ const FileCacheSchema = new Schema<FileCacheDocument>(
   },
 );
 
-FileCacheSchema.index({ userId: 1, connectionId: 1, parentId: 1 });
-FileCacheSchema.index({ connectionId: 1, providerFileId: 1 }, { unique: true });
-FileCacheSchema.index({ userId: 1, trashed: 1, modifiedAt: -1 });
-FileCacheSchema.index({ userId: 1, name: 1 });
+FileCacheSchema.index({ workspaceId: 1, connectionId: 1, providerFileId: 1 }, { unique: true });
+FileCacheSchema.index({ workspaceId: 1, connectionId: 1, parentId: 1 });
+FileCacheSchema.index({ workspaceId: 1, trashed: 1, modifiedAt: -1 });
+FileCacheSchema.index({ workspaceId: 1, name: 1 });
 
 export const FileCacheModel: Model<FileCacheDocument> =
   mongoose.models.FileCache || mongoose.model<FileCacheDocument>("FileCache", FileCacheSchema);

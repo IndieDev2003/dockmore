@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
+import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { safeNameSchema } from "@/lib/validation/schemas";
 import { createTransferJob } from "@/modules/transfers/transfer.service";
 
@@ -12,16 +13,24 @@ const fileTransferBodySchema = z.object({
   idempotencyKey: z.string().trim().min(1).max(128).optional(),
 });
 
-export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function POST(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
+    await enforceApiRateLimit(request, "transfers:create", ctx.workspaceIdStr, {
+      limit: 30,
+      windowSeconds: 60,
+    });
     const { id } = await context.params;
     const sourceFileId = decodeURIComponent(id);
     const body: unknown = await request.json();
     const parsed = fileTransferBodySchema.parse(body);
 
     const result = await createTransferJob({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       sourceConnectionId: parsed.sourceConnectionId,
       destinationConnectionId: parsed.destinationConnectionId,
       sourceFileId,

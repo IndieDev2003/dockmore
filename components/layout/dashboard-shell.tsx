@@ -1,10 +1,14 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   ArrowLeftRight,
+  Bell,
+  CheckCheck,
   Clock,
   Cloud,
+  CreditCard,
   Database,
   FolderOpen,
   HardDrive,
@@ -14,6 +18,7 @@ import {
   Moon,
   Search,
   Settings,
+  ShieldAlert,
   Star,
   Sun,
   User,
@@ -36,18 +41,22 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { apiFetch } from "@/lib/api/client";
 import { signOut } from "@/lib/auth/auth-client";
 import { cn } from "@/lib/utils";
-import { getProviderLabel } from "@/lib/utils/format";
+import { formatRelativeDate, getProviderLabel } from "@/lib/utils/format";
 
 export interface ShellUser {
   id: string;
   name: string;
   email: string;
+  role: "user" | "admin";
+  workspaceName: string;
+  planCode: string;
 }
 
 interface ConnectionSummary {
@@ -56,6 +65,17 @@ interface ConnectionSummary {
   provider: string;
   status: string;
   providerConfig?: { preset?: string };
+}
+
+interface NotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  severity: "info" | "success" | "warning" | "error";
+  read: boolean;
+  actionUrl?: string;
+  createdAt: string;
 }
 
 const WORKSPACE_NAV = [
@@ -70,14 +90,20 @@ const OPERATIONS_NAV = [
   { href: "/search", label: "Search", icon: Search },
 ];
 
-const SYSTEM_NAV = [{ href: "/settings", label: "Settings", icon: Settings }];
+const ACCOUNT_NAV = [
+  { href: "/billing", label: "Billing & Plan", icon: CreditCard },
+  { href: "/usage", label: "Usage & Quotas", icon: Activity },
+  { href: "/settings", label: "Settings", icon: Settings },
+];
 
 function SidebarContent({
   onNavigate,
   connections,
+  user,
 }: {
   onNavigate?: () => void;
   connections: ConnectionSummary[];
+  user: ShellUser;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -85,7 +111,7 @@ function SidebarContent({
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center gap-2 border-b px-4">
+      <div className="flex h-14 items-center justify-between gap-2 border-b px-4">
         <Link
           href="/dashboard"
           onClick={onNavigate}
@@ -96,6 +122,14 @@ function SidebarContent({
           </span>
           <span>DockMore</span>
         </Link>
+        <Badge variant="outline" className="uppercase text-[10px]">
+          {user.planCode}
+        </Badge>
+      </div>
+
+      <div className="border-b px-4 py-2">
+        <p className="truncate text-xs font-medium text-foreground">{user.workspaceName}</p>
+        <p className="text-[11px] text-muted-foreground">Personal Workspace</p>
       </div>
 
       <ScrollArea className="flex-1 px-3 py-4">
@@ -173,7 +207,7 @@ function SidebarContent({
                         "ml-auto size-2 shrink-0 rounded-full",
                         conn.status === "active"
                           ? "bg-emerald-500"
-                          : conn.status === "expired"
+                          : conn.status === "expired" || conn.status === "reauthorization_required"
                             ? "bg-amber-500"
                             : "bg-destructive",
                       )}
@@ -216,10 +250,10 @@ function SidebarContent({
 
           <div>
             <p className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              System
+              Account &amp; Billing
             </p>
-            <nav className="space-y-0.5" aria-label="System navigation">
-              {SYSTEM_NAV.map((item) => {
+            <nav className="space-y-0.5" aria-label="Account navigation">
+              {ACCOUNT_NAV.map((item) => {
                 const isActive = pathname === item.href;
                 return (
                   <Link
@@ -238,6 +272,22 @@ function SidebarContent({
                   </Link>
                 );
               })}
+
+              {user.role === "admin" && (
+                <Link
+                  href="/admin"
+                  onClick={onNavigate}
+                  className={cn(
+                    "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors",
+                    pathname.startsWith("/admin")
+                      ? "bg-accent text-accent-foreground"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  <ShieldAlert className="size-4 shrink-0" />
+                  <span>Admin Console</span>
+                </Link>
+              )}
             </nav>
           </div>
         </div>
@@ -248,6 +298,7 @@ function SidebarContent({
 
 export function DashboardShell({ user, children }: { user: ShellUser; children: ReactNode }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { setTheme, resolvedTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [quickSearch, setQuickSearch] = useState("");
@@ -257,7 +308,32 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
     queryFn: () => apiFetch<{ connections: ConnectionSummary[] }>("/api/v1/connections"),
   });
 
+  const notificationsQuery = useQuery({
+    queryKey: ["notifications"],
+    queryFn: () =>
+      apiFetch<{ notifications: NotificationItem[]; unreadCount: number }>(
+        "/api/v1/notifications",
+      ),
+  });
+
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch(`/api/v1/notifications/${id}/read`, { method: "PATCH" }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+
+  const markAllReadMutation = useMutation({
+    mutationFn: () => apiFetch("/api/v1/notifications/read-all", { method: "POST" }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+
   const connections = connectionsData?.connections ?? [];
+  const notifications = notificationsQuery.data?.notifications ?? [];
+  const unreadCount = notificationsQuery.data?.unreadCount ?? 0;
 
   const initials = user.name
     .split(/\s+/)
@@ -289,7 +365,7 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
       <aside className="hidden w-60 shrink-0 border-r bg-sidebar text-sidebar-foreground md:block">
         <div className="sticky top-0 h-screen">
           <Suspense fallback={null}>
-            <SidebarContent connections={connections} />
+            <SidebarContent connections={connections} user={user} />
           </Suspense>
         </div>
       </aside>
@@ -300,12 +376,7 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger
               render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="md:hidden"
-                  aria-label="Open menu"
-                />
+                <Button variant="ghost" size="icon-sm" className="md:hidden" aria-label="Open menu" />
               }
             >
               <Menu className="size-4" />
@@ -315,12 +386,16 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
                 <SheetTitle>Navigation</SheetTitle>
               </SheetHeader>
               <Suspense fallback={null}>
-                <SidebarContent connections={connections} onNavigate={() => setMobileOpen(false)} />
+                <SidebarContent
+                  connections={connections}
+                  user={user}
+                  onNavigate={() => setMobileOpen(false)}
+                />
               </Suspense>
             </SheetContent>
           </Sheet>
 
-          <form onSubmit={handleQuickSearchSubmit} className="relative flex-1 max-w-md">
+          <form onSubmit={handleQuickSearchSubmit} className="relative max-w-md flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
@@ -334,6 +409,75 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
           </form>
 
           <div className="ml-auto flex items-center gap-1.5">
+            {/* Notifications bell */}
+            <Popover>
+              <PopoverTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="relative"
+                    aria-label="Notifications"
+                  />
+                }
+              >
+                <Bell className="size-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute right-1 top-1 flex size-2 rounded-full bg-destructive" />
+                )}
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80 p-0">
+                <PopoverHeader className="flex flex-row items-center justify-between border-b px-3 py-2.5">
+                  <PopoverTitle className="text-sm">Notifications</PopoverTitle>
+                  {unreadCount > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => markAllReadMutation.mutate()}
+                      disabled={markAllReadMutation.isPending}
+                    >
+                      <CheckCheck className="size-3.5" />
+                      Mark all read
+                    </Button>
+                  )}
+                </PopoverHeader>
+                <ScrollArea className="max-h-72">
+                  {notifications.length === 0 ? (
+                    <p className="py-8 text-center text-xs text-muted-foreground">
+                      No notifications yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y">
+                      {notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            if (!n.read) markReadMutation.mutate(n.id);
+                            if (n.actionUrl) router.push(n.actionUrl);
+                          }}
+                          className={cn(
+                            "flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60",
+                            !n.read && "bg-accent/30",
+                          )}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-xs font-medium text-foreground">
+                              {n.title}
+                            </span>
+                            <span className="shrink-0 text-[10px] text-muted-foreground">
+                              {formatRelativeDate(n.createdAt)}
+                            </span>
+                          </div>
+                          <p className="line-clamp-2 text-xs text-muted-foreground">{n.message}</p>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </ScrollArea>
+              </PopoverContent>
+            </Popover>
+
             <Button
               variant="ghost"
               size="icon-sm"
@@ -367,6 +511,14 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
                   </DropdownMenuLabel>
                 </DropdownMenuGroup>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => router.push("/billing")}>
+                  <CreditCard className="size-4" />
+                  Billing &amp; Plan ({user.planCode.toUpperCase()})
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/usage")}>
+                  <Activity className="size-4" />
+                  Usage &amp; Quotas
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => router.push("/settings")}>
                   <User className="size-4" />
                   Account &amp; Settings

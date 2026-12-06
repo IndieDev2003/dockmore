@@ -4,13 +4,19 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import { UploadSessionModel } from "@/models/upload-session.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { resolveOwnedConnectionAdapter } from "@/modules/connections/connection.service";
+import {
+  checkEntitlement,
+  checkUsageLimit,
+} from "@/modules/entitlements/entitlement.service";
 import { recordRecentAccess, upsertFilesIntoCache } from "@/modules/files/file.service";
+import { recordUsage } from "@/modules/usage/usage.service";
 import type { CompletedPart, ProviderFile } from "@/providers/contracts/storage-provider";
 
-const MAX_SERVER_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB for server-streamed route
+const MAX_SERVER_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 export async function initUploadSession(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   parentId?: string;
   fileName: string;
@@ -18,8 +24,11 @@ export async function initUploadSession(params: {
   size: number;
   multipart?: boolean;
 }) {
+  await checkEntitlement(params.workspaceId, "upload", "file uploads");
+  await checkUsageLimit(params.workspaceId, "file_operations", 1, params.userId);
+
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     params.connectionId,
   );
 
@@ -33,6 +42,7 @@ export async function initUploadSession(params: {
 
   const session = await UploadSessionModel.create({
     userId: params.userId,
+    workspaceId: params.workspaceId,
     connectionId: connection._id,
     providerFileId: init.providerFileId,
     parentId: params.parentId,
@@ -58,7 +68,7 @@ export async function initUploadSession(params: {
 }
 
 export async function getMultipartPartUrl(params: {
-  userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   uploadSessionId: string;
   partNumber: number;
 }) {
@@ -69,7 +79,7 @@ export async function getMultipartPartUrl(params: {
 
   const session = await UploadSessionModel.findOne({
     _id: params.uploadSessionId,
-    userId: params.userId,
+    workspaceId: params.workspaceId,
   });
   if (!session) {
     throw new NotFoundError("Upload session not found");
@@ -84,7 +94,7 @@ export async function getMultipartPartUrl(params: {
   }
 
   const { adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     session.connectionId.toString(),
   );
   if (!adapter.getMultipartPartUrl) {
@@ -110,6 +120,7 @@ export async function getMultipartPartUrl(params: {
 
 export async function completeUploadSession(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   uploadSessionId: string;
   parts?: CompletedPart[];
 }): Promise<ProviderFile> {
@@ -120,7 +131,7 @@ export async function completeUploadSession(params: {
 
   const session = await UploadSessionModel.findOne({
     _id: params.uploadSessionId,
-    userId: params.userId,
+    workspaceId: params.workspaceId,
   });
   if (!session) {
     throw new NotFoundError("Upload session not found");
@@ -130,7 +141,7 @@ export async function completeUploadSession(params: {
   }
 
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     session.connectionId.toString(),
   );
 
@@ -148,7 +159,6 @@ export async function completeUploadSession(params: {
       params.parts,
     );
   } else {
-    // Never trust browser-reported completion without server-side metadata verification
     verifiedFile = await adapter.getMetadata(session.providerFileId);
   }
 
@@ -156,15 +166,25 @@ export async function completeUploadSession(params: {
   await session.save();
 
   await Promise.all([
-    upsertFilesIntoCache(params.userId, connection._id, [verifiedFile]),
+    upsertFilesIntoCache(params.userId, params.workspaceId, connection._id, [verifiedFile]),
     recordRecentAccess({
       userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: connection._id,
       file: verifiedFile,
       action: "upload",
     }),
+    recordUsage({
+      ownerId: params.userId,
+      workspaceId: params.workspaceId,
+      metric: "file_operations",
+      amount: 1,
+      source: "file.upload",
+      referenceId: `upload:${session._id.toString()}`,
+    }),
     recordActivity({
       userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: connection._id,
       action: "file.upload",
       resourceType: "file",
@@ -179,7 +199,7 @@ export async function completeUploadSession(params: {
 }
 
 export async function abortUploadSession(params: {
-  userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   uploadSessionId: string;
 }): Promise<{ aborted: true }> {
   await connectDB();
@@ -189,7 +209,7 @@ export async function abortUploadSession(params: {
 
   const session = await UploadSessionModel.findOne({
     _id: params.uploadSessionId,
-    userId: params.userId,
+    workspaceId: params.workspaceId,
   });
   if (!session) {
     throw new NotFoundError("Upload session not found");
@@ -198,7 +218,7 @@ export async function abortUploadSession(params: {
   if (session.strategy === "multipart" && session.multipartUploadId) {
     try {
       const { adapter } = await resolveOwnedConnectionAdapter(
-        params.userId,
+        params.workspaceId,
         session.connectionId.toString(),
       );
       await adapter.abortMultipartUpload?.(session.providerFileId, session.multipartUploadId);
@@ -214,12 +234,16 @@ export async function abortUploadSession(params: {
 
 export async function serverUploadFile(params: {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   parentId?: string;
   fileName: string;
   mimeType: string;
   buffer: Buffer;
 }): Promise<ProviderFile> {
+  await checkEntitlement(params.workspaceId, "upload", "file uploads");
+  await checkUsageLimit(params.workspaceId, "file_operations", 1, params.userId);
+
   if (params.buffer.length > MAX_SERVER_UPLOAD_BYTES) {
     throw new ValidationError(
       `Direct server uploads are limited to ${MAX_SERVER_UPLOAD_BYTES / (1024 * 1024)} MB. Use presigned/multipart upload for larger files.`,
@@ -227,7 +251,7 @@ export async function serverUploadFile(params: {
   }
 
   const { connection, adapter } = await resolveOwnedConnectionAdapter(
-    params.userId,
+    params.workspaceId,
     params.connectionId,
   );
 
@@ -240,15 +264,24 @@ export async function serverUploadFile(params: {
   });
 
   await Promise.all([
-    upsertFilesIntoCache(params.userId, connection._id, [uploaded]),
+    upsertFilesIntoCache(params.userId, params.workspaceId, connection._id, [uploaded]),
     recordRecentAccess({
       userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: connection._id,
       file: uploaded,
       action: "upload",
     }),
+    recordUsage({
+      ownerId: params.userId,
+      workspaceId: params.workspaceId,
+      metric: "file_operations",
+      amount: 1,
+      source: "file.upload.server",
+    }),
     recordActivity({
       userId: params.userId,
+      workspaceId: params.workspaceId,
       connectionId: connection._id,
       action: "file.upload",
       resourceType: "file",

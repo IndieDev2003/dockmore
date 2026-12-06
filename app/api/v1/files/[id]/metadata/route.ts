@@ -1,11 +1,14 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireSession } from "@/lib/auth/session";
+import { requireTenantContext } from "@/lib/authorization/tenant";
 import { ValidationError } from "@/lib/errors";
 import { getFileMetadata } from "@/modules/files/file.service";
 
-export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
+export async function GET(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
   try {
-    const { user } = await requireSession(request);
+    const ctx = await requireTenantContext(request);
     const { id } = await context.params;
     const providerFileId = decodeURIComponent(id);
     const connectionId = new URL(request.url).searchParams.get("connectionId")?.trim();
@@ -14,7 +17,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     }
 
     const metadata = await getFileMetadata({
-      userId: user.id,
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceId,
       connectionId,
       providerFileId,
     });

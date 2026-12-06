@@ -9,8 +9,11 @@ export type TransferStatus =
   | "failed"
   | "cancelled";
 
+export type TransferVerificationStatus = "pending" | "verified" | "failed";
+
 export interface TransferJobAttrs {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   sourceConnectionId: mongoose.Types.ObjectId;
   destinationConnectionId: mongoose.Types.ObjectId;
   sourceFileId: string;
@@ -20,6 +23,7 @@ export interface TransferJobAttrs {
   destinationName?: string;
   operation: "copy" | "move";
   status: TransferStatus;
+  verificationStatus?: TransferVerificationStatus;
   totalBytes?: number;
   transferredBytes: number;
   progress: number;
@@ -40,6 +44,12 @@ export interface TransferJobDocument extends TransferJobAttrs, Document {
 const TransferJobSchema = new Schema<TransferJobDocument>(
   {
     userId: { type: String, required: true, index: true },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true,
+    },
     sourceConnectionId: {
       type: Schema.Types.ObjectId,
       ref: "StorageConnection",
@@ -61,17 +71,14 @@ const TransferJobSchema = new Schema<TransferJobDocument>(
     status: {
       type: String,
       required: true,
-      enum: [
-        "queued",
-        "preparing",
-        "transferring",
-        "verifying",
-        "completed",
-        "failed",
-        "cancelled",
-      ],
+      enum: ["queued", "preparing", "transferring", "verifying", "completed", "failed", "cancelled"],
       default: "queued",
       index: true,
+    },
+    verificationStatus: {
+      type: String,
+      enum: ["pending", "verified", "failed"],
+      default: "pending",
     },
     totalBytes: { type: Number },
     transferredBytes: { type: Number, required: true, default: 0 },
@@ -89,8 +96,11 @@ const TransferJobSchema = new Schema<TransferJobDocument>(
   },
 );
 
-TransferJobSchema.index({ userId: 1, status: 1, createdAt: -1 });
-TransferJobSchema.index({ userId: 1, idempotencyKey: 1 }, { unique: true, sparse: true });
+TransferJobSchema.index({ workspaceId: 1, status: 1, createdAt: -1 });
+TransferJobSchema.index(
+  { workspaceId: 1, idempotencyKey: 1 },
+  { unique: true, sparse: true },
+);
 
 export const TransferJobModel: Model<TransferJobDocument> =
   mongoose.models.TransferJob ||

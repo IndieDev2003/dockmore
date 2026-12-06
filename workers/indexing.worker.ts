@@ -1,4 +1,5 @@
 import { type Job, Worker } from "bullmq";
+import mongoose from "mongoose";
 import { logger } from "@/lib/logger";
 import { type IndexingQueuePayload, QUEUE_NAMES } from "@/lib/queue/queues";
 import type { RedisConnectionConfig } from "@/lib/queue/redis";
@@ -11,9 +12,11 @@ export function startIndexingWorker(connection: RedisConnectionConfig) {
       logger.info("Processing indexing job", {
         bullJobId: job.id,
         connectionId: job.data.connectionId,
+        workspaceId: job.data.workspaceId,
       });
       await runConnectionSync({
-        userId: job.data.userId,
+        userId: job.data.ownerId,
+        workspaceId: new mongoose.Types.ObjectId(job.data.workspaceId),
         connectionId: job.data.connectionId,
         mode: "scheduled",
         forceFull: job.data.forceFull ?? true,

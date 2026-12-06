@@ -1,5 +1,6 @@
 "use client";
 
+import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -18,7 +19,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -52,7 +53,7 @@ interface ConnectionItem {
   id: string;
   provider: string;
   name: string;
-  status: "active" | "expired" | "error" | "disconnected";
+  status: "active" | "expired" | "error" | "disconnected" | "reauthorization_required";
   authType: "credentials" | "oauth";
   providerConfig: {
     endpoint?: string;
@@ -79,6 +80,16 @@ interface ProviderCatalogItem {
   authType: "credentials" | "oauth";
   status: "available" | "coming_soon";
   configured: boolean;
+}
+
+interface S3FormValues {
+  name: string;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  forcePathStyle: boolean;
 }
 
 const PRESET_DEFAULTS: Record<
@@ -110,14 +121,6 @@ export function ConnectionsView() {
   const [s3Preset, setS3Preset] = useState<"cloudflare_r2" | "aws_s3" | "custom_s3">(
     "cloudflare_r2",
   );
-  const [connName, setConnName] = useState("");
-  const [endpoint, setEndpoint] = useState("");
-  const [region, setRegion] = useState("auto");
-  const [bucket, setBucket] = useState("");
-  const [accessKeyId, setAccessKeyId] = useState("");
-  const [secretAccessKey, setSecretAccessKey] = useState("");
-  const [forcePathStyle, setForcePathStyle] = useState(false);
-
   const [renameTarget, setRenameTarget] = useState<ConnectionItem | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [disconnectTarget, setDisconnectTarget] = useState<ConnectionItem | null>(null);
@@ -144,32 +147,47 @@ export function ConnectionsView() {
   });
 
   const createS3Mutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (values: S3FormValues) =>
       apiFetch<{ connection: ConnectionItem }>("/api/v1/connections", {
         method: "POST",
         body: JSON.stringify({
           provider: "s3",
-          name: connName.trim(),
+          name: values.name.trim(),
           config: {
             preset: s3Preset,
-            endpoint: endpoint.trim(),
-            region: region.trim(),
-            bucket: bucket.trim(),
-            accessKeyId: accessKeyId.trim(),
-            secretAccessKey: secretAccessKey.trim(),
-            forcePathStyle,
+            endpoint: values.endpoint.trim(),
+            region: values.region.trim(),
+            bucket: values.bucket.trim(),
+            accessKeyId: values.accessKeyId.trim(),
+            secretAccessKey: values.secretAccessKey.trim(),
+            forcePathStyle: values.forcePathStyle,
           },
         }),
       }),
     onSuccess: (data) => {
       toast.success(`Connected "${data.connection.name}"`);
       setS3DialogOpen(false);
-      resetS3Form();
       void queryClient.invalidateQueries({ queryKey: ["connections"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["usage-summary"] });
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Failed to connect S3 storage");
+    },
+  });
+
+  const s3Form = useForm({
+    defaultValues: {
+      name: "",
+      endpoint: "",
+      region: "auto",
+      bucket: "",
+      accessKeyId: "",
+      secretAccessKey: "",
+      forcePathStyle: false,
+    } satisfies S3FormValues,
+    onSubmit: async ({ value }) => {
+      await createS3Mutation.mutateAsync(value);
     },
   });
 
@@ -229,32 +247,26 @@ export function ConnectionsView() {
       setDisconnectTarget(null);
       void queryClient.invalidateQueries({ queryKey: ["connections"] });
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["usage-summary"] });
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Failed to disconnect storage");
     },
   });
 
-  function resetS3Form() {
-    setConnName("");
-    setEndpoint("");
-    setBucket("");
-    setAccessKeyId("");
-    setSecretAccessKey("");
-  }
-
   function openS3Modal(preset: "cloudflare_r2" | "aws_s3" | "custom_s3") {
     const defaults = PRESET_DEFAULTS[preset];
     setS3Preset(preset);
-    setRegion(defaults.regionDefault);
-    setForcePathStyle(defaults.forcePathStyle);
-    resetS3Form();
+    s3Form.reset({
+      name: "",
+      endpoint: "",
+      region: defaults.regionDefault,
+      bucket: "",
+      accessKeyId: "",
+      secretAccessKey: "",
+      forcePathStyle: defaults.forcePathStyle,
+    });
     setS3DialogOpen(true);
-  }
-
-  function handleS3Submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    createS3Mutation.mutate();
   }
 
   const connections = connectionsQuery.data?.connections ?? [];
@@ -335,7 +347,8 @@ export function ConnectionsView() {
                         variant={
                           conn.status === "active"
                             ? "secondary"
-                            : conn.status === "expired"
+                            : conn.status === "expired" ||
+                                conn.status === "reauthorization_required"
                               ? "outline"
                               : "destructive"
                         }
@@ -510,7 +523,7 @@ export function ConnectionsView() {
         </div>
       </section>
 
-      {/* Connect S3 Modal */}
+      {/* Connect S3 Modal powered by TanStack Form */}
       <Dialog open={s3DialogOpen} onOpenChange={setS3DialogOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
@@ -520,87 +533,172 @@ export function ConnectionsView() {
               envelope encryption.
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleS3Submit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="s3-name">Connection Name</Label>
-              <Input
-                id="s3-name"
-                placeholder="e.g., Personal Media R2"
-                value={connName}
-                onChange={(e) => setConnName(e.target.value)}
-                required
-              />
-            </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              void s3Form.handleSubmit();
+            }}
+            className="space-y-4"
+          >
+            <s3Form.Field
+              name="name"
+              validators={{
+                onChange: ({ value }) =>
+                  value.trim().length === 0 ? "Connection name is required" : undefined,
+              }}
+            >
+              {(field) => (
+                <div className="space-y-1.5">
+                  <Label htmlFor="s3-name">Connection Name</Label>
+                  <Input
+                    id="s3-name"
+                    placeholder="e.g., Personal Media R2"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    required
+                  />
+                  {field.state.meta.isTouched && field.state.meta.errors[0] && (
+                    <p className="text-xs text-destructive">{String(field.state.meta.errors[0])}</p>
+                  )}
+                </div>
+              )}
+            </s3Form.Field>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="s3-bucket">Bucket Name</Label>
-                <Input
-                  id="s3-bucket"
-                  placeholder="my-storage-bucket"
-                  value={bucket}
-                  onChange={(e) => setBucket(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="s3-region">Region</Label>
-                <Input
-                  id="s3-region"
-                  placeholder="auto"
-                  value={region}
-                  onChange={(e) => setRegion(e.target.value)}
-                  required
-                />
-              </div>
+              <s3Form.Field
+                name="bucket"
+                validators={{
+                  onChange: ({ value }) =>
+                    !/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(value.trim())
+                      ? "Lowercase bucket name (3-63 chars)"
+                      : undefined,
+                }}
+              >
+                {(field) => (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="s3-bucket">Bucket Name</Label>
+                    <Input
+                      id="s3-bucket"
+                      placeholder="my-storage-bucket"
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      required
+                    />
+                    {field.state.meta.isTouched && field.state.meta.errors[0] && (
+                      <p className="text-xs text-destructive">
+                        {String(field.state.meta.errors[0])}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </s3Form.Field>
+
+              <s3Form.Field name="region">
+                {(field) => (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="s3-region">Region</Label>
+                    <Input
+                      id="s3-region"
+                      placeholder="auto"
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      required
+                    />
+                  </div>
+                )}
+              </s3Form.Field>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="s3-endpoint">Endpoint URL</Label>
-              <Input
-                id="s3-endpoint"
-                type="url"
-                placeholder={PRESET_DEFAULTS[s3Preset].endpointPlaceholder}
-                value={endpoint}
-                onChange={(e) => setEndpoint(e.target.value)}
-                required
-              />
-            </div>
+            <s3Form.Field
+              name="endpoint"
+              validators={{
+                onChange: ({ value }) => {
+                  try {
+                    const u = new URL(value.trim());
+                    return u.protocol === "https:" || u.protocol === "http:"
+                      ? undefined
+                      : "Must be HTTP or HTTPS URL";
+                  } catch {
+                    return value.trim() ? "Endpoint must be a valid URL" : undefined;
+                  }
+                },
+              }}
+            >
+              {(field) => (
+                <div className="space-y-1.5">
+                  <Label htmlFor="s3-endpoint">Endpoint URL</Label>
+                  <Input
+                    id="s3-endpoint"
+                    type="url"
+                    placeholder={PRESET_DEFAULTS[s3Preset].endpointPlaceholder}
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    required
+                  />
+                  {field.state.meta.isTouched && field.state.meta.errors[0] && (
+                    <p className="text-xs text-destructive">{String(field.state.meta.errors[0])}</p>
+                  )}
+                </div>
+              )}
+            </s3Form.Field>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="s3-access-key">Access Key ID</Label>
-                <Input
-                  id="s3-access-key"
-                  autoComplete="off"
-                  value={accessKeyId}
-                  onChange={(e) => setAccessKeyId(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="s3-secret-key">Secret Access Key</Label>
-                <Input
-                  id="s3-secret-key"
-                  type="password"
-                  autoComplete="off"
-                  value={secretAccessKey}
-                  onChange={(e) => setSecretAccessKey(e.target.value)}
-                  required
-                />
-              </div>
+              <s3Form.Field name="accessKeyId">
+                {(field) => (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="s3-access-key">Access Key ID</Label>
+                    <Input
+                      id="s3-access-key"
+                      autoComplete="off"
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      required
+                    />
+                  </div>
+                )}
+              </s3Form.Field>
+
+              <s3Form.Field name="secretAccessKey">
+                {(field) => (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="s3-secret-key">Secret Access Key</Label>
+                    <Input
+                      id="s3-secret-key"
+                      type="password"
+                      autoComplete="off"
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      required
+                    />
+                  </div>
+                )}
+              </s3Form.Field>
             </div>
 
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="s3-path-style"
-                checked={forcePathStyle}
-                onCheckedChange={(checked) => setForcePathStyle(Boolean(checked))}
-              />
-              <Label htmlFor="s3-path-style" className="text-xs font-normal text-muted-foreground">
-                Force path-style URLs (recommended for MinIO and some custom S3 providers)
-              </Label>
-            </div>
+            <s3Form.Field name="forcePathStyle">
+              {(field) => (
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="s3-path-style"
+                    checked={field.state.value}
+                    onCheckedChange={(checked) => field.handleChange(Boolean(checked))}
+                  />
+                  <Label
+                    htmlFor="s3-path-style"
+                    className="text-xs font-normal text-muted-foreground"
+                  >
+                    Force path-style URLs (recommended for MinIO and some custom S3 providers)
+                  </Label>
+                </div>
+              )}
+            </s3Form.Field>
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setS3DialogOpen(false)}>

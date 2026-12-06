@@ -64,6 +64,12 @@ export function handleApiError(error: unknown): NextResponse<ApiErrorResponse> {
       });
     }
 
+    const exposeDetailsInProd =
+      error.category === "validation" ||
+      error.code === "PLAN_UPGRADE_REQUIRED" ||
+      error.code === "USAGE_LIMIT_REACHED" ||
+      error.code === "RATE_LIMITED";
+
     return NextResponse.json(
       {
         ok: false,
@@ -71,11 +77,9 @@ export function handleApiError(error: unknown): NextResponse<ApiErrorResponse> {
           code: error.code,
           message: error.message,
           category: error.category,
-          ...(process.env.NODE_ENV !== "production" && error.details
+          ...(error.details && (process.env.NODE_ENV !== "production" || exposeDetailsInProd)
             ? { details: error.details }
-            : error.category === "validation" && error.details
-              ? { details: error.details }
-              : {}),
+            : {}),
         },
       },
       { status: error.statusCode },

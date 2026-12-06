@@ -3,6 +3,7 @@ import type { ProviderType } from "@/lib/validation/schemas";
 
 export interface WebhookSubscriptionAttrs {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: mongoose.Types.ObjectId;
   provider: ProviderType;
   channelId: string;
@@ -20,6 +21,12 @@ export interface WebhookSubscriptionDocument extends WebhookSubscriptionAttrs, D
 const WebhookSubscriptionSchema = new Schema<WebhookSubscriptionDocument>(
   {
     userId: { type: String, required: true, index: true },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true,
+    },
     connectionId: {
       type: Schema.Types.ObjectId,
       ref: "StorageConnection",
@@ -48,6 +55,11 @@ const WebhookSubscriptionSchema = new Schema<WebhookSubscriptionDocument>(
   },
 );
 
+WebhookSubscriptionSchema.index({ workspaceId: 1, status: 1 });
+
 export const WebhookSubscriptionModel: Model<WebhookSubscriptionDocument> =
   mongoose.models.WebhookSubscription ||
-  mongoose.model<WebhookSubscriptionDocument>("WebhookSubscription", WebhookSubscriptionSchema);
+  mongoose.model<WebhookSubscriptionDocument>(
+    "WebhookSubscription",
+    WebhookSubscriptionSchema,
+  );

@@ -7,13 +7,19 @@ import { logger } from "@/lib/logger";
 import { ActivityLogModel } from "@/models/activity-log.model";
 import { FavoriteModel } from "@/models/favorite.model";
 import { FileCacheModel } from "@/models/file-cache.model";
+import { NotificationModel } from "@/models/notification.model";
 import { RecentFileModel } from "@/models/recent-file.model";
 import { StorageConnectionModel } from "@/models/storage-connection.model";
+import { SubscriptionModel } from "@/models/subscription.model";
 import { SyncJobModel } from "@/models/sync-job.model";
 import { TransferJobModel } from "@/models/transfer-job.model";
 import { UploadSessionModel } from "@/models/upload-session.model";
+import { UsageAggregationModel } from "@/models/usage-aggregation.model";
+import { UsageRecordModel } from "@/models/usage-record.model";
 import { UserPreferenceModel } from "@/models/user-preference.model";
+import { UserProfileModel } from "@/models/user-profile.model";
 import { WebhookSubscriptionModel } from "@/models/webhook-subscription.model";
+import { WorkspaceModel } from "@/models/workspace.model";
 
 async function createAuthInstance() {
   const db = await getMongoDb();
@@ -21,7 +27,9 @@ async function createAuthInstance() {
   return betterAuth({
     appName: "DockMore",
     baseURL:
-      process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
+      process.env.BETTER_AUTH_URL ??
+      process.env.NEXT_PUBLIC_APP_URL ??
+      "http://localhost:3000",
     secret: process.env.BETTER_AUTH_SECRET,
     database: mongodbAdapter(db),
     emailAndPassword: {
@@ -52,6 +60,7 @@ async function createAuthInstance() {
         enabled: true,
         beforeDelete: async (user) => {
           // Remove DockMore application metadata only; NEVER delete user files from cloud providers.
+          // Payment and Invoice records are retained for accounting compliance.
           try {
             await connectDB();
             await Promise.all([
@@ -65,6 +74,12 @@ async function createAuthInstance() {
               ActivityLogModel.deleteMany({ userId: user.id }),
               UserPreferenceModel.deleteMany({ userId: user.id }),
               WebhookSubscriptionModel.deleteMany({ userId: user.id }),
+              NotificationModel.deleteMany({ ownerId: user.id }),
+              UsageRecordModel.deleteMany({ ownerId: user.id }),
+              UsageAggregationModel.deleteMany({ ownerId: user.id }),
+              SubscriptionModel.deleteMany({ ownerId: user.id }),
+              WorkspaceModel.deleteMany({ ownerId: user.id }),
+              UserProfileModel.deleteMany({ userId: user.id }),
             ]);
             logger.info("Cleaned up DockMore records for deleted user", { userId: user.id });
           } catch (error) {

@@ -4,6 +4,7 @@ export type RecentAction = "view" | "preview" | "download" | "upload" | "rename"
 
 export interface RecentFileAttrs {
   userId: string;
+  workspaceId: mongoose.Types.ObjectId;
   connectionId: mongoose.Types.ObjectId;
   providerFileId: string;
   name: string;
@@ -22,6 +23,12 @@ export interface RecentFileDocument extends RecentFileAttrs, Document {
 const RecentFileSchema = new Schema<RecentFileDocument>(
   {
     userId: { type: String, required: true, index: true },
+    workspaceId: {
+      type: Schema.Types.ObjectId,
+      ref: "Workspace",
+      required: true,
+      index: true,
+    },
     connectionId: {
       type: Schema.Types.ObjectId,
       ref: "StorageConnection",
@@ -47,8 +54,12 @@ const RecentFileSchema = new Schema<RecentFileDocument>(
   },
 );
 
-RecentFileSchema.index({ userId: 1, connectionId: 1, providerFileId: 1 }, { unique: true });
-RecentFileSchema.index({ userId: 1, accessedAt: -1 });
+RecentFileSchema.index(
+  { workspaceId: 1, connectionId: 1, providerFileId: 1 },
+  { unique: true },
+);
+RecentFileSchema.index({ workspaceId: 1, accessedAt: -1 });
 
 export const RecentFileModel: Model<RecentFileDocument> =
-  mongoose.models.RecentFile || mongoose.model<RecentFileDocument>("RecentFile", RecentFileSchema);
+  mongoose.models.RecentFile ||
+  mongoose.model<RecentFileDocument>("RecentFile", RecentFileSchema);
