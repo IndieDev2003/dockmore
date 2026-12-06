@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { expo } from "@better-auth/expo"
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { nextCookies } from "better-auth/next-js";
 import { getMongoDb } from "@/lib/db/mongo-client";
@@ -29,6 +30,10 @@ async function createAuthInstance() {
     baseURL:
       process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
     secret: process.env.BETTER_AUTH_SECRET,
+    trustedOrigins: [
+      "dockmore://*",
+      "dockmore-dev://*"
+    ],
     database: mongodbAdapter(db),
     emailAndPassword: {
       enabled: true,
@@ -92,7 +97,7 @@ async function createAuthInstance() {
     advanced: {
       useSecureCookies: process.env.NODE_ENV === "production",
     },
-    plugins: [nextCookies()],
+    plugins: [nextCookies(),expo()],
   });
 }
 
