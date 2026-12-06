@@ -1,0 +1,78 @@
+import { NextResponse } from "next/server";
+import { ZodError } from "zod";
+import { AppError, InternalError, ValidationError } from "@/lib/errors";
+import { logger } from "@/lib/logger";
+
+export interface ApiSuccessResponse<T> {
+  ok: true;
+  data: T;
+}
+
+export interface ApiErrorResponse {
+  ok: false;
+  error: {
+    code: string;
+    message: string;
+    category: string;
+    details?: Record<string, unknown>;
+  };
+}
+
+export function apiOk<T>(data: T, status = 200): NextResponse<ApiSuccessResponse<T>> {
+  return NextResponse.json({ ok: true, data }, { status });
+}
+
+export function handleApiError(error: unknown): NextResponse<ApiErrorResponse> {
+  if (error instanceof ZodError) {
+    const validationErr = new ValidationError("Request validation failed", {
+      issues: error.issues.map((issue) => ({
+        path: issue.path.join("."),
+        message: issue.message,
+      })),
+    });
+    return NextResponse.json(
+      { ok: false, error: validationErr.toJSON() },
+      { status: validationErr.statusCode },
+    );
+  }
+
+  if (error instanceof AppError) {
+    if (error.statusCode >= 500) {
+      logger.error("Application error", {
+        code: error.code,
+        category: error.category,
+        message: error.message,
+      });
+    } else {
+      logger.warn("Client or upstream error", {
+        code: error.code,
+        category: error.category,
+        statusCode: error.statusCode,
+      });
+    }
+
+    return NextResponse.json(
+      {
+        ok: false,
+        error: {
+          code: error.code,
+          message: error.message,
+          category: error.category,
+          ...(process.env.NODE_ENV !== "production" && error.details
+            ? { details: error.details }
+            : error.category === "validation" && error.details
+              ? { details: error.details }
+              : {}),
+        },
+      },
+      { status: error.statusCode },
+    );
+  }
+
+  logger.error("Unhandled API exception", { error });
+  const internal = new InternalError();
+  return NextResponse.json(
+    { ok: false, error: internal.toJSON() },
+    { status: internal.statusCode },
+  );
+}
