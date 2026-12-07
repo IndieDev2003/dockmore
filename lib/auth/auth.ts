@@ -97,7 +97,7 @@ async function createAuthInstance() {
     advanced: {
       useSecureCookies: process.env.NODE_ENV === "production",
     },
-    plugins: [nextCookies(),expo()],
+    plugins: [expo(),nextCookies()],
   });
 }
 
