@@ -1,66 +1,76 @@
-# DockMore — SaaS Product Specification and AGENTS.md
+# DockMore — Complete SaaS Product Specification and AGENTS.md
 
 **Product:** DockMore  
-**Product Type:** Bring Your Own Storage (BYOS) SaaS  
+**Product type:** Bring Your Own Storage (BYOS) SaaS  
 **Architecture:** Multi-tenant SaaS  
-**Primary Users:** Individuals and personal cloud-storage users  
-**Frontend and Backend:** Next.js  
+**Frontend and backend:** Next.js App Router  
 **Authentication:** Better Auth  
 **UI:** shadcn/ui  
-**Database:** MongoDB Atlas  
-**Storage Model:** Customer-owned external cloud storage  
-**Billing:** Subscription-based  
-**Primary Goal:** One platform to connect, manage, search, transfer, and organize files across multiple cloud-storage providers.
+**Database:** MongoDB Atlas + Mongoose  
+**Styling:** Tailwind CSS  
+**Billing:** Razorpay / Stripe through a provider-independent billing architecture  
+**Background processing:** BullMQ + Redis  
+**Storage integrations:** AWS S3 SDK v3, Google Drive API v3  
+**Language:** TypeScript  
+**Testing:** Vitest + Playwright  
+**Deployment:** Docker  
+
+**Product mission:** One platform to connect, manage, search, transfer, and organize files across multiple cloud-storage providers.
 
 ---
 
 # 1. Instructions for AI Coding Agents
 
-This document defines the product requirements, technical architecture, functionality, limitations, and implementation rules for DockMore.
+This document is the primary product and technical specification for DockMore.
 
-All AI agents and developers working on this repository MUST follow this specification.
+All AI agents and developers working on this repository MUST follow it.
 
 ## Mandatory rules
 
-1. Use Next.js App Router for the frontend and backend.
-2. Use TypeScript throughout the application.
-3. Use shadcn/ui for all interface components.
-4. Use Better Auth for authentication and session management.
-5. Use MongoDB Atlas with Mongoose for application data.
-6. Use Tailwind CSS for styling.
+1. Use Next.js App Router for frontend and backend.
+2. Use TypeScript throughout.
+3. Use shadcn/ui for all UI components.
+4. Use Better Auth for authentication and sessions.
+5. Use MongoDB Atlas with Mongoose.
+6. Use Tailwind CSS.
 7. Use Zod for validation.
-8. Use TanStack Query for server-state management.
+8. Use TanStack Query for server state.
 9. Use TanStack Form for complex forms.
 10. Use Sonner for notifications.
 11. Use BullMQ and Redis for background processing.
 12. Use AWS SDK v3 for S3-compatible storage.
 13. Use Google Drive API v3 for Google Drive integration.
-14. Keep provider-specific logic inside provider adapters.
-15. Never expose provider credentials to the browser.
-16. Never store customer files in DockMore-managed storage.
-17. Enforce strict tenant isolation on every customer-owned resource.
-18. Enforce subscription entitlements on paid functionality.
-19. Never trust client-provided user IDs, subscription status, plan IDs, or ownership information.
-20. Do not implement a feature that contradicts the limitations in this document.
+14. Use a provider-independent billing architecture.
+15. Keep provider-specific logic inside provider adapters.
+16. Keep billing logic outside UI components.
+17. Keep AI model integrations behind an AI provider abstraction.
+18. Enforce strict tenant isolation.
+19. Enforce subscription entitlements on the server.
+20. Never expose storage credentials, payment secrets, or AI provider keys to the browser.
+21. Never store customer files in DockMore-managed storage.
+22. Never trust client-provided ownership IDs or subscription status.
+23. Never automatically publish AI-generated blog content without an authorized human action.
+24. Never make misleading SEO, security, storage, pricing, or payment claims.
+25. Do not implement functionality that contradicts the limitations in this document.
 
-Before implementing a feature, inspect the existing project structure and reuse established patterns. Do not replace working architecture without a clear technical reason.
+Before implementing features, inspect the existing repository and preserve working code and established conventions.
 
 ---
 
 # 2. Product Overview
 
-DockMore is a SaaS-based unified cloud-storage management platform.
+DockMore is a BYOS cloud-storage management SaaS.
 
-Users connect their existing storage providers and manage them through one interface.
+Users connect their existing cloud-storage accounts and manage files through one centralized interface.
 
-Supported storage providers initially include:
+Initial providers:
 
 - Cloudflare R2
 - Amazon S3
 - Custom S3-compatible storage
 - Google Drive
 
-Future providers may include:
+Future providers:
 
 - Backblaze B2
 - Wasabi
@@ -69,233 +79,143 @@ Future providers may include:
 - Microsoft OneDrive
 - Box
 
-DockMore does not sell cloud-storage capacity and does not own the user's stored files.
+DockMore does not provide customer file-storage capacity.
 
-Instead, DockMore charges for the management platform, advanced functionality, automation, and service capabilities.
+It provides the software platform for managing storage accounts, files, transfers, search, and automation.
 
 ## Product philosophy
 
 **Bring your own storage. Pay for better management. Keep control of your files.**
 
-## Core value proposition
+## Core functionality
 
-- Connect multiple cloud-storage accounts.
-- Browse multiple providers from one dashboard.
+- Connect multiple storage accounts.
+- Browse files from multiple providers.
 - Upload and download files.
 - Search across connected storage.
 - Transfer files between providers.
 - Manage folders and files centrally.
 - Monitor transfers and activity.
-- Use optional metadata synchronization.
-- Upgrade subscriptions for advanced management features.
+- Synchronize metadata.
+- Upgrade subscriptions for advanced capabilities.
 
 ---
 
 # 3. SaaS Business Model
 
-DockMore operates as a subscription-based software-as-a-service platform.
+DockMore operates as a subscription-based SaaS.
 
-## 3.1 Revenue model
+Revenue comes from:
 
-DockMore earns revenue through:
+- Monthly subscriptions.
+- Annual subscriptions.
+- Paid feature tiers.
+- Additional usage allowances where appropriate.
+- Future team and organization subscriptions.
 
-1. Monthly subscriptions.
-2. Annual subscriptions.
-3. Paid feature tiers.
-4. Additional usage allowances where appropriate.
-5. Future business and organization subscriptions.
+Customers pay their storage providers directly for storage and provider-side usage.
 
-DockMore does not charge users for storage capacity provided by their own cloud accounts.
+DockMore charges for the management platform and its infrastructure-intensive features.
 
-Any third-party provider charges are paid directly by the customer to that provider.
-
-## 3.2 Important billing principle
-
-Do not confuse the following:
-
-| Resource | Who provides it? | Who charges for it? |
+| Resource | Provider | Customer pays |
 |---|---|---|
 | Actual file storage | Customer's provider | Storage provider |
-| Storage bandwidth | Customer's provider | Storage provider |
+| Provider bandwidth | Customer's provider | Storage provider |
 | DockMore application | DockMore | DockMore |
-| Cross-cloud transfer processing | DockMore infrastructure | DockMore, subject to plan limits |
-| Metadata indexing | DockMore infrastructure | DockMore, subject to plan limits |
-| Background automation | DockMore infrastructure | DockMore, subject to plan limits |
+| Transfer processing | DockMore infrastructure | DockMore, subject to plan |
+| Metadata indexing | DockMore infrastructure | DockMore, subject to plan |
+| Background automation | DockMore infrastructure | DockMore, subject to plan |
 
-The user must clearly understand that DockMore subscription fees do not include external cloud-storage capacity.
+Clearly disclose possible third-party egress, API, and bandwidth charges.
+
+Never advertise DockMore subscriptions as including external storage capacity.
 
 ---
 
-# 4. SaaS Subscription Plans
+# 4. Subscription Plans and Entitlements
 
-Implement a configurable subscription and entitlement system.
+Implement configurable plans.
 
-Do not hardcode subscription limits inside UI components or provider adapters.
+Initial proposed tiers:
 
-All limits must be defined in centralized plan configuration and persisted through versioned subscription records.
+## Free
 
-## 4.1 Initial plan structure
-
-The following is a proposed initial plan structure. Pricing and quotas must remain configurable and should not be treated as final commercial commitments.
-
-### Free
-
-For users who want to manage a small number of storage accounts.
-
-- Limited connected storage accounts.
+- Limited connected accounts.
 - Basic file browsing.
-- Basic uploads and downloads.
+- Basic upload and download.
 - Basic file operations.
-- Limited cross-provider transfers.
+- Limited transfer allowance.
 - Basic search.
 - Manual metadata refresh.
 - Basic activity history.
-- Community or standard support.
 
-### Pro
+## Pro
 
-For individuals who actively manage multiple cloud-storage accounts.
-
-- Higher connected-account allowance.
-- Advanced unified search.
+- Higher connection allowance.
+- Advanced search.
 - Higher transfer allowance.
-- Advanced transfer management.
 - Background metadata synchronization.
 - Extended activity history.
-- Advanced file filters.
+- Advanced filters.
 - Favorites and recent files.
-- Priority processing where capacity permits.
-- Standard support.
+- Priority support.
 
-### Power
+## Power
 
-For heavy personal usage.
-
-- Higher provider connection allowance.
+- Higher connection allowance.
 - Higher transfer-processing allowance.
 - Advanced indexing.
 - Scheduled metadata synchronization.
 - Advanced automation.
 - Longer activity history.
-- Advanced file management.
-- Higher background-job priority subject to fair-use controls.
-- Priority support.
+- Priority support and processing subject to fair-use policies.
 
-### Future Business
+## Future Business
+
+Keep architecture extensible for:
+
+- Organization workspaces.
+- Multiple users.
+- Shared connections.
+- Role-based permissions.
+- Organization billing.
+- Audit logs.
 
 Do not implement full organization functionality in the initial release.
 
-Keep the architecture extensible for:
+## Centralized plan configuration
 
-- Multiple organization members.
-- Shared provider connections.
-- Role-based permissions.
-- Organization billing.
-- Centralized administration.
-- Audit logs.
-- Organization-level usage policies.
+Plan prices, quotas, feature access, and billing intervals must be configurable.
 
-## 4.2 Plan configuration
+Never hardcode plan limits throughout UI components or service files.
 
-Create a centralized plan configuration system.
-
-Example:
+Implement:
 
 ```ts
-export type PlanCode = "free" | "pro" | "power";
-
-export interface PlanDefinition {
-  code: PlanCode;
-  name: string;
-  active: boolean;
-  monthlyPrice: number;
-  yearlyPrice: number;
-  currency: string;
-
-  limits: {
-    maxConnections: number;
-    maxActiveTransfers: number;
-    monthlyTransferJobs: number;
-    maxFileOperations: number;
-    searchEnabled: boolean;
-    advancedSearchEnabled: boolean;
-    scheduledSyncEnabled: boolean;
-    metadataSyncEnabled: boolean;
-    maxSyncFrequencyMinutes: number;
-    activityRetentionDays: number;
-  };
-
-  features: {
-    unifiedExplorer: boolean;
-    upload: boolean;
-    download: boolean;
-    crossProviderTransfer: boolean;
-    advancedFilters: boolean;
-    favorites: boolean;
-    recentFiles: boolean;
-    automation: boolean;
-    priorityQueue: boolean;
-  };
-}
+getUserEntitlements(userId, workspaceId)
+checkEntitlement(userId, workspaceId, feature)
+checkUsageLimit(userId, workspaceId, metric, amount)
+recordUsage(userId, workspaceId, metric, amount)
+getRemainingUsage(userId, workspaceId, metric)
 ```
 
-This is an illustrative schema. Actual limits should be configurable.
+The server is authoritative for subscription and usage enforcement.
 
-Do not use this interface as a substitute for server-side entitlement validation.
+## Usage tracking
 
-## 4.3 Entitlement service
+Track:
 
-Create a centralized service:
-
-```ts
-getUserEntitlements(userId)
-checkEntitlement(userId, feature)
-checkUsageLimit(userId, metric, requestedAmount)
-recordUsage(userId, metric, amount)
-getRemainingUsage(userId, metric)
-```
-
-Every paid feature must be checked on the server.
-
-The frontend may display locked features, but hiding a button is not security enforcement.
-
-## 4.4 Usage limits
-
-Implement usage tracking for:
-
-- Active storage connections.
+- Connected accounts.
 - Transfer jobs.
-- Transfer processing.
+- Transfer bytes processed.
 - File operations.
 - Metadata synchronization.
-- Background jobs.
-- Search/indexing operations.
-- Automation executions.
+- Indexing operations.
+- Background-job usage.
 
-Distinguish between:
+Distinguish DockMore processing usage from customer storage usage.
 
-- Customer storage consumption.
-- DockMore processing consumption.
-- Subscription entitlements.
-- External provider API quotas.
-
-Never report customer storage consumption as DockMore storage consumption.
-
-Do not invent storage quotas for providers that do not expose reliable usage metrics.
-
-## 4.5 Usage enforcement
-
-When a user reaches a limit:
-
-1. Reject the operation safely.
-2. Explain which allowance has been reached.
-3. Show current usage and applicable limit.
-4. Explain when the allowance resets, if applicable.
-5. Offer an upgrade where relevant.
-6. Never silently delete files or connections.
-7. Never interrupt an already-running transfer without a defined and communicated policy.
-
-Define grace behavior for in-progress operations.
+Never report inaccurate provider storage quotas.
 
 ---
 
@@ -303,89 +223,53 @@ Define grace behavior for in-progress operations.
 
 Use Better Auth.
 
-Authentication must be independent of subscription billing.
+Required:
 
-A user must be able to register, authenticate, manage their account, and use the free tier without a payment method.
-
-## Required functionality
-
-- Email and password registration.
+- Registration.
 - Email verification.
 - Login and logout.
 - Password reset.
 - Session management.
-- Account settings.
-- Profile management.
-- Secure session expiration.
+- Profile settings.
 - Optional social login.
 - Account deletion.
 - Security notifications.
 
-## Authentication rules
+A user must be able to register and use the free tier without a payment method.
 
-- Never implement custom password storage.
-- Never trust user IDs supplied by the browser.
-- Obtain the authenticated user from the verified server session.
-- Enforce ownership on every customer resource.
-- Never allow a user to access another user's connections, files, transfers, billing records, or activity logs.
+Create a personal workspace after registration.
 
-## Account lifecycle
+Authentication and subscription billing must remain independent.
 
-Support:
-
-- Active accounts.
-- Temporarily suspended accounts.
-- Deletion-requested accounts.
-- Deleted accounts.
-
-Suspended users must not be able to initiate restricted operations.
-
-Account deletion must not delete files from external storage providers.
+Obtain the authenticated user from the verified server session. Never accept a browser-provided user ID as proof of identity.
 
 ---
 
 # 6. Multi-Tenant Architecture
 
-DockMore must be designed as a multi-tenant SaaS from the beginning.
+Initially, each registered user receives one personal workspace.
 
-## 6.1 Initial tenant model
-
-The initial product uses one personal workspace per registered user.
-
-Each user receives a default workspace.
-
-The workspace provides a future migration path toward organizations and team accounts.
-
-A user may have multiple workspaces in a future version, but this is not required for the MVP.
-
-## 6.2 Tenant ownership
-
-Every customer-owned record must include:
+Every customer-owned resource must contain:
 
 ```ts
 ownerId: ObjectId;
 workspaceId: ObjectId;
 ```
 
-Examples:
+This applies to:
 
 - Storage connections.
 - File metadata.
-- Transfer jobs.
-- Sync records.
+- Transfers.
 - Usage records.
+- Subscription records.
 - Favorites.
 - Recent files.
 - Activity logs.
-- Webhook subscriptions.
+- Sync records.
+- Notifications.
 
-Use the authenticated session to derive ownership.
-
-Never accept an arbitrary `ownerId` from the frontend as proof of authorization.
-
-## 6.3 Tenant isolation
-
-Every database query must be scoped to the authenticated user's workspace.
+All database queries must be workspace-scoped.
 
 Example:
 
@@ -396,25 +280,11 @@ const connection = await StorageConnection.findOne({
 });
 ```
 
-Do not retrieve a record globally and rely only on frontend filtering.
+Never retrieve a record globally and depend on frontend filtering.
 
-Apply the same ownership rules to background jobs.
+Background jobs must contain workspace and owner identifiers and revalidate authorization before executing.
 
-A job must contain its workspace and owner identifiers, and workers must revalidate ownership and resource status before executing it.
-
-## 6.4 Future organization support
-
-Design workspace relationships so they can later support:
-
-- Personal workspaces.
-- Team workspaces.
-- Organization workspaces.
-- Workspace roles.
-- Invitations.
-- Shared connections.
-- Organization subscriptions.
-
-Do not implement these features unless specifically approved.
+Future workspace support may include teams and organizations, but it is not part of the MVP.
 
 ---
 
@@ -423,9 +293,9 @@ Do not implement these features unless specifically approved.
 | Layer | Technology |
 |---|---|
 | Frontend | Next.js App Router |
-| Backend | Next.js Route Handlers and server services |
+| Backend | Next.js Route Handlers |
 | Language | TypeScript |
-| UI components | shadcn/ui |
+| UI | shadcn/ui |
 | Styling | Tailwind CSS |
 | Authentication | Better Auth |
 | Database | MongoDB Atlas |
@@ -434,50 +304,56 @@ Do not implement these features unless specifically approved.
 | Server state | TanStack Query |
 | Forms | TanStack Form |
 | Notifications | Sonner |
-| Background jobs | BullMQ |
+| Queues | BullMQ |
 | Queue storage | Redis |
 | S3 integration | AWS SDK v3 |
 | Google Drive | Google Drive API v3 |
-| Billing | Provider-independent billing adapter |
-| Testing | Vitest and Playwright |
+| Billing | Razorpay / Stripe adapters |
+| Rich text editor | Tiptap |
+| AI integration | Provider-independent AI adapter |
+| Testing | Vitest + Playwright |
 | Deployment | Docker |
 
-Use an independent worker process for background jobs.
-
-Do not run long-running transfers inside normal Next.js HTTP requests.
+Use a separate worker process for long-running background jobs.
 
 ---
 
 # 8. Application Architecture
 
-Use a modular monolith for the application and a separate background worker.
+Use a modular monolith with a separate background worker.
 
 ```text
 DockMore
 │
 ├── Next.js Application
 │   ├── Marketing website
+│   ├── SEO pages
 │   ├── Authentication
-│   ├── User dashboard
+│   ├── Customer dashboard
 │   ├── Storage explorer
 │   ├── Connections
 │   ├── Transfers
 │   ├── Search
 │   ├── Billing
-│   ├── Account settings
-│   └── Admin dashboard
+│   ├── Support
+│   ├── Blog
+│   ├── Admin dashboard
+│   └── API
 │
 ├── Application Services
 │   ├── Authentication
-│   ├── Workspace management
-│   ├── Subscription management
+│   ├── Workspaces
+│   ├── Subscriptions
 │   ├── Entitlements
-│   ├── Usage metering
-│   ├── Storage connections
-│   ├── File management
-│   ├── Search
+│   ├── Usage
+│   ├── Billing
+│   ├── Storage
+│   ├── Files
 │   ├── Transfers
-│   └── Synchronization
+│   ├── Search
+│   ├── Support
+│   ├── Blog CMS
+│   └── AI content assistance
 │
 ├── Provider Adapters
 │   ├── S3
@@ -485,45 +361,50 @@ DockMore
 │   └── Google Drive
 │
 ├── Background Worker
-│   ├── Transfer jobs
-│   ├── Metadata synchronization
+│   ├── Transfers
+│   ├── Synchronization
 │   ├── Indexing
-│   ├── Cleanup
-│   └── Billing reconciliation
+│   ├── Notifications
+│   ├── AI content jobs
+│   ├── Billing reconciliation
+│   └── Cleanup
 │
 ├── MongoDB Atlas
-│
 ├── Redis / BullMQ
-│
 └── External Services
-    ├── Cloud storage providers
-    ├── Payment gateway
+    ├── Storage providers
+    ├── Payment gateways
+    ├── AI model providers
     ├── Email service
     └── Monitoring
 ```
 
-## Architecture rules
+Keep business logic outside route handlers.
 
-- Keep business logic outside route handlers.
-- Keep provider logic outside business services.
-- Keep billing logic outside UI components.
-- Use centralized entitlement checks.
-- Use a shared authorization layer.
-- Use typed service contracts.
-- Use structured logs.
-- Use idempotency for retried operations.
+Keep provider, billing, and AI integrations behind independent interfaces.
 
 ---
 
-# 9. Suggested Project Structure
+# 9. Project Structure
+
+Adapt the existing repository rather than blindly recreating it.
 
 ```text
 src/
 ├── app/
 │   ├── (marketing)/
 │   │   ├── page.tsx
-│   │   ├── pricing/
 │   │   ├── features/
+│   │   ├── solutions/
+│   │   ├── integrations/
+│   │   ├── providers/
+│   │   ├── pricing/
+│   │   ├── compare/
+│   │   ├── blogs/
+│   │   ├── help/
+│   │   ├── contact/
+│   │   ├── about/
+│   │   ├── faq/
 │   │   └── legal/
 │   │
 │   ├── (auth)/
@@ -542,22 +423,40 @@ src/
 │   │   ├── recent/
 │   │   ├── billing/
 │   │   ├── usage/
+│   │   ├── support/
 │   │   └── settings/
 │   │
 │   ├── admin/
+│   │   ├── page.tsx
+│   │   ├── users/
+│   │   ├── workspaces/
+│   │   ├── subscriptions/
+│   │   ├── payments/
+│   │   ├── plans/
+│   │   ├── usage/
+│   │   ├── connections/
+│   │   ├── transfers/
+│   │   ├── blogs/
+│   │   ├── ai/
+│   │   ├── support/
+│   │   ├── content/
+│   │   ├── seo/
+│   │   ├── settings/
+│   │   └── audit-logs/
 │   │
 │   └── api/
 │       └── v1/
 │
 ├── components/
 │   ├── ui/
-│   ├── layout/
+│   ├── marketing/
+│   ├── seo/
 │   ├── dashboard/
 │   ├── explorer/
-│   ├── connections/
-│   ├── transfers/
 │   ├── billing/
-│   └── usage/
+│   ├── support/
+│   ├── blog/
+│   └── admin/
 │
 ├── modules/
 │   ├── auth/
@@ -571,37 +470,22 @@ src/
 │   ├── files/
 │   ├── transfers/
 │   ├── search/
-│   └── sync/
-│
-├── lib/
-│   ├── auth/
-│   ├── database/
-│   ├── encryption/
-│   ├── redis/
-│   ├── queue/
-│   ├── billing/
-│   ├── authorization/
-│   └── validation/
-│
-├── models/
+│   ├── support/
+│   ├── blogs/
+│   ├── ai/
+│   └── seo/
 │
 ├── providers/
-│   ├── contracts/
-│   ├── registry.ts
-│   ├── s3/
-│   ├── cloudflare-r2/
-│   └── google-drive/
+│   ├── storage/
+│   ├── billing/
+│   └── ai/
 │
+├── models/
 ├── services/
-│
 ├── hooks/
-│
-├── types/
-│
-└── config/
-    ├── plans.ts
-    ├── features.ts
-    └── limits.ts
+├── lib/
+├── config/
+└── types/
 
 worker/
 ├── index.ts
@@ -610,274 +494,230 @@ worker/
 └── services/
 ```
 
-Adapt the structure to the existing repository rather than blindly recreating it.
-
 ---
 
-# 10. SaaS Database Models
+# 10. Database Models
 
 Use MongoDB and Mongoose.
 
-All customer-owned records must have appropriate ownership fields and indexes.
+Core collections:
 
-## 10.1 User
+- User profile data (authentication records remain managed by Better Auth).
+- Workspace.
+- WorkspaceMember (future).
+- Subscription.
+- Payment.
+- Invoice.
+- PlanDefinition.
+- UsageRecord.
+- UsageAggregation.
+- StorageConnection.
+- FileMetadata.
+- TransferJob.
+- SyncState.
+- UploadSession.
+- Favorite.
+- RecentFile.
+- ActivityLog.
+- Notification.
+- SupportTicket.
+- SupportMessage.
+- BlogPost.
+- BlogCategory.
+- BlogTag.
+- BlogRevision.
+- MediaAsset.
+- AIContentGeneration.
+- SEOSettings.
+- SitePage.
+- FAQItem.
+- BillingWebhookEvent.
+- WebhookSubscription.
 
-Better Auth owns authentication-related records.
+All customer-owned records must be tenant-scoped.
 
-Additional user profile data may include:
+Public website content must have an explicit publication status and access policy.
 
-- Display name.
-- Avatar.
-- Preferences.
-- Locale.
-- Time zone.
-- Account status.
-- Onboarding completion.
+Create indexes for common queries, tenant isolation, slug uniqueness, webhook idempotency, and search.
 
-Do not duplicate Better Auth's authentication data unnecessarily.
-
-## 10.2 Workspace
+## BlogPost model
 
 ```ts
 {
   _id: ObjectId,
-  name: string,
+
+  title: string,
   slug: string,
-  type: "personal" | "team" | "organization",
-  ownerId: ObjectId,
-  status: "active" | "suspended" | "deleted",
-  createdAt: Date,
-  updatedAt: Date
-}
-```
+  excerpt: string,
 
-Initially create one personal workspace for each user.
+  contentJson: object,
+  contentHtml: string,
 
-## 10.3 Subscription
+  featuredImage: string | null,
 
-```ts
-{
-  _id: ObjectId,
-  ownerId: ObjectId,
-  workspaceId: ObjectId,
+  authorId: ObjectId,
+  categoryIds: ObjectId[],
+  tags: string[],
 
-  planCode: "free" | "pro" | "power",
+  status: "draft" | "in_review" | "scheduled" | "published" | "archived",
 
-  status:
-    | "trialing"
-    | "active"
-    | "past_due"
-    | "cancelled"
-    | "expired"
-    | "suspended",
+  seo: {
+    title: string,
+    description: string,
+    canonicalUrl: string | null,
+    focusKeyword: string | null,
+    keywords: string[],
+    ogTitle: string | null,
+    ogDescription: string | null,
+    ogImage: string | null,
+    noIndex: boolean
+  },
 
-  billingProvider: string | null,
-  providerCustomerId: string | null,
-  providerSubscriptionId: string | null,
-
-  billingInterval: "monthly" | "yearly" | null,
-  currency: string,
-
-  currentPeriodStart: Date | null,
-  currentPeriodEnd: Date | null,
-
-  cancelAtPeriodEnd: boolean,
-
-  planVersion: number,
+  aiAssisted: boolean,
+  publishedAt: Date | null,
+  scheduledAt: Date | null,
 
   createdAt: Date,
   updatedAt: Date
 }
 ```
 
-Subscription state must be reconciled with verified payment-provider events.
-
-## 10.4 Payment
-
-```ts
-{
-  _id: ObjectId,
-  ownerId: ObjectId,
-  workspaceId: ObjectId,
-
-  provider: string,
-  providerPaymentId: string,
-  providerOrderId: string | null,
-
-  amount: number,
-  currency: string,
-
-  status:
-    | "pending"
-    | "paid"
-    | "failed"
-    | "refunded"
-    | "partially_refunded",
-
-  description: string,
-  paidAt: Date | null,
-
-  createdAt: Date,
-  updatedAt: Date
-}
-```
-
-## 10.5 Invoice
-
-Store invoice metadata and references to generated invoices.
-
-Never fabricate payment receipts or tax invoices.
-
-Use the billing provider or a properly configured invoicing service for legally required documents.
-
-## 10.6 UsageRecord
-
-```ts
-{
-  _id: ObjectId,
-  ownerId: ObjectId,
-  workspaceId: ObjectId,
-
-  metric:
-    | "connections"
-    | "transfer_jobs"
-    | "transfer_bytes_processed"
-    | "file_operations"
-    | "sync_executions"
-    | "indexing_operations",
-
-  quantity: number,
-
-  periodStart: Date,
-  periodEnd: Date,
-
-  source: string,
-  referenceId: string | null,
-
-  createdAt: Date
-}
-```
-
-Usage events must be idempotent.
-
-Do not count the same retried job multiple times.
-
-## 10.7 StorageConnection
-
-```ts
-{
-  _id: ObjectId,
-  ownerId: ObjectId,
-  workspaceId: ObjectId,
-
-  provider:
-    | "s3"
-    | "cloudflare-r2"
-    | "google-drive",
-
-  name: string,
-
-  encryptedCredentials: string,
-  credentialKeyVersion: number,
-
-  configuration: object,
-
-  status:
-    | "active"
-    | "disconnected"
-    | "error"
-    | "reauthorization_required",
-
-  lastValidatedAt: Date | null,
-
-  createdAt: Date,
-  updatedAt: Date
-}
-```
-
-Do not return encrypted credentials through ordinary API responses.
-
-## 10.8 FileMetadata
-
-```ts
-{
-  _id: ObjectId,
-  ownerId: ObjectId,
-  workspaceId: ObjectId,
-
-  connectionId: ObjectId,
-  providerFileId: string,
-
-  name: string,
-  mimeType: string | null,
-  size: number | null,
-
-  parentId: string | null,
-  path: string | null,
-
-  checksum: string | null,
-  modifiedAt: Date | null,
-
-  indexedAt: Date | null,
-
-  createdAt: Date,
-  updatedAt: Date
-}
-```
-
-Use a unique index on:
-
-```text
-workspaceId + connectionId + providerFileId
-```
-
-Cached metadata is not the source of truth for external files.
-
-## 10.9 TransferJob
-
-Include:
-
-- Owner and workspace IDs.
-- Source connection and file.
-- Destination connection.
-- Destination folder.
-- Transfer type.
-- Status.
-- Progress.
-- Bytes transferred.
-- Retry count.
-- Idempotency key.
-- Verification status.
-- Error details.
-- Start and completion timestamps.
-
-## 10.10 Additional collections
-
-Create:
-
-- `ActivityLog`
-- `Favorite`
-- `RecentFile`
-- `SyncState`
-- `UploadSession`
-- `WebhookSubscription`
-- `BillingWebhookEvent`
-- `UsageAggregation`
-- `PlanDefinition`
-- `WorkspaceMember` (future)
-- `Invitation` (future)
-
-Create indexes for common tenant-scoped queries.
+Never store executable scripts or unsanitized HTML as trusted blog content.
 
 ---
 
-# 11. Billing Architecture
+# 11. Storage Provider Architecture
+
+All providers must implement a common adapter contract.
+
+Support:
+
+- Connection validation.
+- File listing.
+- File metadata.
+- Folder creation.
+- Upload.
+- Download.
+- Delete.
+- Rename.
+- Copy.
+- Move.
+- Provider capabilities.
+
+Initial integrations:
+
+1. S3-compatible storage.
+2. Cloudflare R2.
+3. Google Drive.
+
+Keep provider-specific calls inside adapters.
+
+Use least-privilege OAuth scopes for Google Drive.
+
+Do not assume `drive.file` provides unrestricted access to existing Drive files.
+
+Never expose provider credentials to the browser.
+
+---
+
+# 12. Unified File Manager
+
+Implement:
+
+- All Files.
+- Provider-specific browsing.
+- Folder navigation.
+- Breadcrumbs.
+- File previews.
+- Upload and download.
+- Rename and delete.
+- Copy and move.
+- Search.
+- Favorites.
+- Recent files.
+- Sorting and filters.
+- Pagination.
+- File details.
+
+A unified explorer is a unified management interface, not a merged physical filesystem.
+
+Identify files by:
+
+`workspaceId + connectionId + providerFileId`
+
+Cached metadata is not the source of truth.
+
+---
+
+# 13. Upload, Download, and Transfers
+
+## Upload
+
+- Direct-to-provider upload where supported.
+- Short-lived presigned URLs.
+- Multipart uploads.
+- Resumable uploads where supported.
+- Progress tracking.
+- Cancellation.
+- Server-side verification.
+- Cleanup of incomplete uploads.
+
+## Download
+
+- Secure authorization.
+- Short-lived URLs where supported.
+- Streaming where necessary.
+- Browser previews for supported file types.
+- No permanently public URLs for private files.
+
+## Cross-provider transfers
+
+Use BullMQ and a separate worker.
+
+Implement:
+
+- Transfer queue.
+- Progress.
+- Retry.
+- Cancellation.
+- Idempotency.
+- Verification.
+- Recovery.
+- Concurrency limits.
+- Usage metering.
+
+A move must copy, verify the destination, and only then delete the source.
+
+If source deletion fails, report a partial move.
+
+Never delete the source before destination verification.
+
+---
+
+# 14. Optional Metadata Synchronization
+
+The initial product supports metadata synchronization.
+
+Implement:
+
+- Manual refresh.
+- Scheduled refresh for eligible plans.
+- Provider change tracking where available.
+- Metadata indexing.
+- Cursor persistence.
+- Recovery from failures.
+
+Do not claim universal real-time synchronization.
+
+Do not implement automatic two-way content synchronization or deletion propagation in the MVP.
+
+---
+
+# 15. Billing and Payment Gateway Architecture
 
 Billing must be provider-independent.
 
-Do not couple subscription business logic directly to a specific payment gateway.
-
-Create a billing adapter contract.
+Create adapters for Razorpay and Stripe.
 
 ```ts
 interface BillingProvider {
@@ -901,759 +741,1091 @@ interface BillingProvider {
 }
 ```
 
-Implement the billing provider through a registry.
-
-## Initial payment gateway
-
-Choose a gateway based on the initial customer market.
-
-- Razorpay may be used for India-focused subscriptions.
-- Stripe may be used where supported for international subscriptions.
-- The system should permit additional providers later.
-
-Do not activate a subscription merely because the frontend redirects to a success page.
-
-Only verified server-side payment confirmation or webhook processing can change subscription status.
-
-## Billing lifecycle
-
-Implement:
-
-1. Plan selection.
-2. Checkout creation.
-3. Payment processing.
-4. Webhook verification.
-5. Subscription activation.
-6. Subscription renewal.
-7. Payment failure.
-8. Past-due handling.
-9. Cancellation.
-10. Expiration.
-11. Refund processing.
-12. Invoice history.
-13. Billing portal access.
-
-## Webhook security
-
-- Verify signatures.
-- Validate event types.
-- Persist event IDs.
-- Reject duplicate events.
-- Process events idempotently.
-- Do not trust client-supplied payment status.
-- Reconcile inconsistent subscription state with the billing provider.
-
-## Cancellation behavior
-
-When a subscription is cancelled:
-
-- Preserve account data.
-- Preserve connected storage metadata.
-- Do not delete customer files.
-- Respect the paid-through period where applicable.
-- Apply the free-tier restrictions at the appropriate time.
-- Explain what features will become unavailable.
-- Never silently delete storage connections because of a downgrade.
-
-## Failed payment behavior
-
-Define a configurable grace period.
-
-During a grace period:
-
-- Keep account data intact.
-- Notify the user.
-- Restrict new paid operations according to policy.
-- Preserve already-running operations according to documented rules.
-
----
-
-# 12. Provider Adapter Architecture
-
-All providers must implement a common contract.
-
-```ts
-interface StorageProvider {
-  connect(): Promise<void>;
-
-  validateConnection(): Promise<boolean>;
-
-  listFiles(input: ListFilesInput): Promise<ProviderFile[]>;
-
-  getFile(input: GetFileInput): Promise<ProviderFile>;
-
-  createFolder(input: CreateFolderInput): Promise<ProviderFolder>;
-
-  uploadFile(input: UploadFileInput): Promise<UploadResult>;
-
-  downloadFile(input: DownloadFileInput): Promise<DownloadResult>;
-
-  deleteFile(input: DeleteFileInput): Promise<void>;
-
-  renameFile(input: RenameFileInput): Promise<void>;
-
-  moveFile(input: MoveFileInput): Promise<void>;
-
-  getCapabilities(): ProviderCapabilities;
-}
-```
-
-Use a provider registry.
-
-Never place provider-specific API calls directly in React components or generic application services.
-
-## S3-compatible provider
-
-Support:
-
-- Custom endpoint.
-- Region.
-- Bucket.
-- Access key.
-- Secret key.
-- Path-style access.
-- List objects.
-- Upload.
-- Download.
-- Delete.
-- Copy.
-- Rename.
-- Multipart upload.
-- Presigned URLs.
-
-## Cloudflare R2
-
-Use the S3-compatible adapter where supported.
-
-Keep provider-specific configuration separate.
-
-## Google Drive
-
-Use:
-
-- Google OAuth 2.0.
-- Google Drive API v3.
-- Secure refresh-token storage.
-- File listing.
-- Folder management.
-- Upload.
-- Download.
-- Rename.
-- Delete.
-- Search.
-- Changes API.
-
-Use least-privilege OAuth scopes.
-
-Do not assume `drive.file` provides unrestricted access to every existing Drive file.
-
----
-
-# 13. Unified File Manager
-
-Implement a centralized explorer.
-
-Features:
-
-- All Files.
-- Provider-specific browsing.
-- Folder navigation.
-- File previews.
-- Upload.
-- Download.
-- Rename.
-- Delete.
-- Move.
-- Copy.
-- Search.
-- Favorites.
-- Recent files.
-- File details.
-- Breadcrumb navigation.
-- File-type filters.
-- Sorting.
-- Pagination.
-
-A unified explorer is a unified management interface, not a physical merged filesystem.
-
-Always preserve the original provider folder hierarchy.
-
-Identify files using:
-
-```text
-workspaceId + connectionId + providerFileId
-```
-
-Never identify a file using its filename alone.
-
----
-
-# 14. Upload and Download
-
-## Upload
-
-- Direct-to-provider uploads where supported.
-- Short-lived presigned upload URLs.
-- Server-side validation.
-- Multipart uploads for large files.
-- Resumable uploads where supported.
-- Upload cancellation.
-- Progress tracking.
-- Upload verification.
-- Cleanup of incomplete multipart sessions.
-
-For Google Drive, use its resumable upload mechanism where appropriate.
-
-Never expose long-lived provider credentials.
-
-## Download
-
-- Secure server-side authorization.
-- Short-lived download URLs where supported.
-- Streaming for providers that require it.
-- Support file previews for common formats.
-- Do not generate permanently public URLs for private files.
-
----
-
-# 15. Cross-Provider Transfers
-
-Create a background transfer engine.
-
-Supported operations:
-
-- S3 to S3.
-- S3 to R2.
-- R2 to S3.
-- Google Drive to S3.
-- S3 to Google Drive.
-- Google Drive to Google Drive where permitted.
-
-Use provider-native copy when possible.
-
-Otherwise, stream data through the transfer worker.
-
-Implement:
-
-- Transfer queue.
-- Progress tracking.
-- Retry handling.
+## Required billing functionality
+
+- Plan selection.
+- Monthly and annual billing.
+- Checkout.
+- Subscription activation.
+- Renewal.
+- Payment failure.
+- Past-due handling.
 - Cancellation.
-- Idempotency.
-- Verification.
-- Error recovery.
-- Concurrency limits.
-- Usage metering.
-
-A move operation must:
-
-1. Copy the source.
-2. Verify the destination.
-3. Delete the source only after successful verification.
-
-If source deletion fails, report a partial move.
-
-Never delete the source before destination verification.
-
-Apply subscription limits to new transfer jobs and processing usage.
-
----
-
-# 16. Optional Metadata Synchronization
-
-Synchronization is optional.
-
-The initial version should synchronize metadata, not perform automatic two-way content synchronization.
-
-Implement:
-
-- Manual refresh.
-- Scheduled refresh for eligible plans.
-- Provider change tracking where supported.
-- Metadata indexing.
-- Cursor persistence.
-- Error recovery.
-
-Do not automatically propagate deletions across providers.
-
-Do not claim that all providers support real-time synchronization.
-
-Provider-specific sync capabilities must be declared explicitly.
-
----
-
-# 17. SaaS User Interface
-
-Use shadcn/ui for all components.
-
-The design should be modern, clean, responsive, accessible, and suitable for a commercial SaaS product.
-
-## Public marketing pages
-
-- Homepage.
-- Features.
-- Supported providers.
-- Pricing.
-- FAQ.
-- Documentation.
-- Privacy policy.
-- Terms of service.
-- Contact.
-
-## Authentication pages
-
-- Register.
-- Login.
-- Email verification.
-- Password recovery.
-
-## Onboarding
-
-After registration:
-
-1. Create a personal workspace.
-2. Assign the free subscription.
-3. Explain the BYOS model.
-4. Offer the first storage connection.
-5. Guide the user through provider authorization.
-6. Show the dashboard.
-
-Users must not be forced to add payment details during free-tier registration.
-
-## Customer dashboard
-
-Include:
-
-- Connected storage accounts.
-- Recent files.
-- Recent transfers.
-- Storage-provider status.
-- Usage summary.
-- Subscription summary.
-- Quick actions.
-- Recent activity.
-
-## Storage explorer
-
-- Provider selector.
-- File table/grid.
-- Breadcrumbs.
-- Search.
-- Filters.
-- Upload controls.
-- File actions.
-
-## Connections
-
-- Connected providers.
-- Connection status.
-- Add connection.
-- Validate connection.
-- Reauthorize.
-- Disconnect.
-- Provider capabilities.
-
-## Transfers
-
-- Active transfers.
-- Completed transfers.
-- Failed transfers.
-- Transfer details.
-- Retry.
-- Cancel.
-- Progress.
-
-## Billing
-
-- Current plan.
-- Upgrade.
-- Downgrade.
-- Monthly/yearly selection.
+- Expiration.
+- Refund handling.
 - Payment history.
 - Invoice history.
-- Cancellation.
 - Billing portal.
+- Webhook reconciliation.
 
-## Usage
+Only verified server-side payment events can activate or modify a paid subscription.
+
+Do not trust checkout redirect parameters or frontend payment status.
+
+## Payment webhook security
+
+- Verify signatures.
+- Validate event type.
+- Store provider event IDs.
+- Process events idempotently.
+- Reject duplicate events.
+- Handle out-of-order events safely.
+- Reconcile inconsistent state with the gateway.
+
+## Subscription cancellation
+
+- Preserve account data.
+- Preserve external files.
+- Apply downgrade restrictions at the appropriate time.
+- Clearly explain the consequences.
+- Never silently delete provider connections.
+
+---
+
+# 16. SEO-Friendly Public Marketing Website
+
+DockMore must have a complete, search-engine-friendly public website.
+
+SEO is a core product requirement, not an optional enhancement.
+
+Use Next.js server rendering and static generation wherever appropriate.
+
+Public marketing content must be accessible without authentication.
+
+## 16.1 Required public pages
+
+### Main pages
+
+- `/` — Homepage.
+- `/features` — Product features.
+- `/pricing` — Plans and pricing.
+- `/about` — Company and product information.
+- `/contact` — Contact information.
+- `/faq` — Frequently asked questions.
+- `/help` — Help center.
+- `/blogs` — Blog listing.
+- `/integrations` — Integration overview.
+- `/providers` — Supported storage providers.
+- `/solutions` — Use cases and solutions.
+- `/compare` — Product comparison pages.
+
+### Feature landing pages
+
+Create dedicated pages for:
+
+- `/features/cloud-storage-manager`
+- `/features/multi-cloud-management`
+- `/features/cloud-file-transfer`
+- `/features/unified-file-search`
+- `/features/cloud-storage-explorer`
+- `/features/storage-automation`
+
+### Provider landing pages
+
+Create pages for:
+
+- `/integrations/cloudflare-r2`
+- `/integrations/amazon-s3`
+- `/integrations/google-drive`
+- `/integrations/s3-compatible-storage`
+
+Each provider page must explain:
+
+- What the integration supports.
+- How users connect it.
+- Available operations.
+- Known limitations.
+- Required permissions.
+- Relevant pricing implications.
+
+Do not claim support for unsupported operations.
+
+### Comparison pages
+
+Build carefully researched comparison pages, such as:
+
+- DockMore vs traditional cloud-storage management.
+- Cloudflare R2 vs Amazon S3 management workflows.
+- Managing multiple cloud accounts.
+- Cloud-to-cloud file transfer approaches.
+
+Comparison pages must be accurate, useful, and transparent.
+
+Do not publish fabricated benchmarks, competitor claims, or misleading comparisons.
+
+## 16.2 SEO technical requirements
+
+Implement:
+
+- Dynamic page metadata.
+- Unique titles and descriptions.
+- Canonical URLs.
+- Open Graph metadata.
+- Social sharing metadata.
+- XML sitemap.
+- `robots.txt`.
+- Correct index/noindex behavior.
+- Structured data where appropriate.
+- Breadcrumb navigation.
+- Semantic HTML.
+- Internal linking.
+- Accessible headings.
+- Image optimization.
+- Descriptive image alt text.
+- Fast page rendering.
+- Mobile responsiveness.
+- Correct redirects.
+- Clean URL structures.
+- Pagination handling.
+- Duplicate-content prevention.
+
+Use Next.js Metadata API.
+
+Create reusable SEO utilities instead of repeating metadata configuration across pages.
+
+## 16.3 Structured data
+
+Use JSON-LD only where the content qualifies.
+
+Potential types:
+
+- Organization.
+- WebSite.
+- SoftwareApplication.
+- Product, where appropriate.
+- Article.
+- BreadcrumbList.
+- FAQPage only when eligible under applicable search-engine guidelines.
+
+Do not add misleading ratings, reviews, prices, or unsupported structured data.
+
+## 16.4 Sitemap
+
+Generate a sitemap that includes:
+
+- Published marketing pages.
+- Published blog posts.
+- Public integration pages.
+- Public documentation pages.
+
+Exclude:
+
+- Admin pages.
+- Customer dashboards.
+- Authentication pages.
+- Private support tickets.
+- Draft blog posts.
+- Private user content.
+- Internal APIs.
+
+Update sitemap entries when content is published, updated, or removed.
+
+## 16.5 SEO administration
+
+Provide admin controls for:
+
+- Default site title.
+- Default meta description.
+- Site-wide social image.
+- Default canonical URL settings.
+- Search-engine indexing settings.
+- Sitemap regeneration.
+- Robots directives.
+- Redirect management.
+- Page-specific metadata.
+- Blog metadata.
+
+Prevent administrators from accidentally indexing private application routes.
+
+## 16.6 SEO content quality
+
+AI-generated content must not be published solely to target keywords.
+
+Require:
+
+- Original useful content.
+- Accurate product information.
+- Clear explanations.
+- Appropriate internal links.
+- Human review.
+- Updated information.
+- No keyword stuffing.
+- No fabricated expertise or testimonials.
+
+SEO performance must be measured through legitimate analytics and search-console integrations where configured.
+
+---
+
+# 17. Payment Gateway Approval and Trust Pages
+
+Create a dedicated set of public pages to make DockMore's business model, services, pricing, and customer policies transparent.
+
+These pages must be complete before submitting DockMore for payment gateway onboarding.
+
+They must reflect actual business operations and must not contain placeholder or fabricated company information.
+
+## 17.1 Required public pages
+
+### `/contact`
 
 Display:
 
-- Connected accounts.
-- Transfer usage.
-- File-operation usage.
-- Sync usage.
-- Search/indexing allowances.
-- Current plan limits.
-- Reset dates where applicable.
+- Actual business or legal entity name.
+- Customer support email.
+- Business contact details.
+- Business address where required.
+- Support availability.
+- Contact form.
 
-Clearly distinguish DockMore processing usage from external storage-provider usage.
+Use verified business details. Never invent registration numbers, addresses, or contact information.
 
-## Settings
+### `/about`
 
-- Profile.
+Explain:
+
+- What DockMore is.
+- What the platform does.
+- Who it serves.
+- How the BYOS model works.
+- What DockMore does and does not provide.
+
+### `/pricing`
+
+Display:
+
+- Every active subscription plan.
+- Actual prices.
+- Currency.
+- Monthly/yearly billing.
+- Included functionality.
+- Usage limits.
+- Upgrade and cancellation details.
+- Third-party storage costs disclaimer.
+
+Pricing must match the billing provider's configured products and prices.
+
+### `/terms`
+
+Include legally reviewed terms covering:
+
+- Service description.
+- Account requirements.
+- Acceptable use.
+- Subscription terms.
+- Billing and renewals.
+- Cancellation.
+- Refund rules.
+- Suspension and termination.
+- Customer responsibilities.
+- Third-party integrations.
+- Service availability.
+- Limitation of liability.
+- Intellectual property.
+- Dispute handling.
+- Contact information.
+
+### `/privacy`
+
+Explain:
+
+- Information collected.
+- Authentication data.
+- Provider connection metadata.
+- Encrypted credential handling.
+- File metadata processing.
+- Billing data.
+- Cookies and analytics.
+- Data retention.
+- Data deletion.
+- Third-party processors.
+- User rights.
+- Contact details.
+
+Clearly explain that DockMore does not host the customer's actual cloud-storage files in DockMore-owned storage.
+
+Do not imply that DockMore never processes file data: transfers and previews may require temporary processing or streaming.
+
+### `/refund-policy`
+
+Clearly explain:
+
+- Refund eligibility.
+- Subscription cancellation.
+- Accidental payments.
+- Duplicate payments.
+- Failed transactions.
+- Refund request process.
+- Processing timelines.
+- Applicable exceptions.
+
+Refund terms must match actual business policy, payment gateway requirements, and applicable law.
+
+### `/cancellation-policy`
+
+Explain:
+
+- How customers cancel subscriptions.
+- Whether access continues until the billing period ends.
+- What happens to paid features.
+- What happens to account data.
+- What happens to external storage connections.
+- How customers can contact support.
+
+### `/shipping-delivery`
+
+DockMore is a digital SaaS product and does not ship physical goods.
+
+Provide a clear digital-service delivery policy explaining:
+
+- How access is provided after successful subscription activation.
+- How users receive account access.
+- What happens when activation is delayed.
+- How to contact support.
+
+Do not fabricate shipping or courier information.
+
+### `/support`
+
+Provide a clear customer support entry point.
+
+### `/faq`
+
+Answer common questions about:
+
+- BYOS.
+- Supported providers.
+- Subscription pricing.
+- External storage charges.
+- File transfers.
 - Security.
-- Sessions.
-- Preferences.
-- Connected accounts.
-- Notifications.
+- Cancellation.
+- Refunds.
 - Account deletion.
+
+## 17.2 Footer requirements
+
+Every public marketing page must include links to:
+
+- About.
+- Contact.
+- Pricing.
+- Terms.
+- Privacy.
+- Refund policy.
+- Cancellation policy.
+- Shipping/delivery policy.
+- Support.
+- FAQ.
+
+## 17.3 Payment gateway compliance
+
+Before activating a gateway:
+
+- Verify the legal business identity.
+- Use accurate business details.
+- Ensure public pricing matches actual checkout.
+- Ensure terms and refund policies are consistent.
+- Display real support contact information.
+- Explain what the customer is purchasing.
+- Do not use misleading claims.
+- Ensure checkout uses the correct legal merchant identity.
+- Verify required gateway-specific documents and disclosures.
+
+Payment gateway approval is determined by the payment provider. Creating these pages does not guarantee approval.
+
+Do not hardcode gateway approval status as successful.
+
+Store gateway onboarding and activation status as operational configuration where relevant.
 
 ---
 
-# 18. SaaS Administration Dashboard
+# 18. Customer Support System
 
-Build a separate, role-protected administration interface.
+Build a proper customer support system.
+
+Support should be available from public pages and the authenticated dashboard.
+
+## 18.1 Public support pages
+
+- `/help` — Help center homepage.
+- `/help/articles` — Knowledge base.
+- `/help/articles/[slug]` — Individual article.
+- `/contact` — Contact information and form.
+- `/support` — Support entry point.
+- `/status` — Service status page or status integration.
+
+## 18.2 Customer dashboard support
+
+Authenticated users must be able to:
+
+- Create support tickets.
+- Select a category.
+- Set a subject.
+- Describe the problem.
+- Attach permitted files.
+- View ticket status.
+- Reply to support messages.
+- View ticket history.
+- Reopen eligible tickets.
+
+Ticket categories:
+
+- Account and login.
+- Billing and payments.
+- Storage connections.
+- Upload and download.
+- File transfers.
+- Synchronization.
+- Bug report.
+- Feature request.
+- Other.
+
+Ticket statuses:
+
+- Open.
+- In progress.
+- Waiting for customer.
+- Waiting for support.
+- Resolved.
+- Closed.
+
+## 18.3 Admin support management
+
+Administrators and authorized support staff can:
+
+- View support tickets.
+- Filter by status and category.
+- Assign tickets.
+- Reply to customers.
+- Add internal notes.
+- Change status.
+- Set priority.
+- Review ticket history.
+- Search tickets.
+- View related subscription and connection metadata when authorized.
+
+Support staff must not receive access to customer provider credentials or private files by default.
+
+## 18.4 Knowledge base CMS
+
+Admins can create and manage help articles.
+
+Features:
+
+- Rich text editor.
+- Categories.
+- Tags.
+- Drafts.
+- Published articles.
+- SEO metadata.
+- Article revisions.
+- Related articles.
+- Search.
+- Feedback such as helpful/not helpful.
+
+Knowledge base articles must be publicly accessible where intended.
+
+Private support content must never be indexed by search engines.
+
+---
+
+# 19. Blog CMS and AI-Assisted Content Creation
+
+DockMore must include a complete blog publishing system managed through the admin dashboard.
+
+The blog is a public marketing and educational content channel.
+
+Public blog routes:
+
+- `/blogs`
+- `/blogs/[slug]`
+- `/blogs/category/[slug]`
+- `/blogs/tag/[slug]`
+
+Use Next.js server rendering or static generation where appropriate.
+
+Only published blog posts may be publicly accessible and indexed.
+
+## 19.1 Blog editor
+
+Use Tiptap as the rich-text editor.
+
+The experience should be suitable for professional technical and educational articles.
+
+Support:
+
+- Headings.
+- Paragraphs.
+- Bold and italic.
+- Underline.
+- Lists.
+- Numbered lists.
+- Blockquotes.
+- Code blocks.
+- Inline code.
+- Tables.
+- Images.
+- Image captions.
+- Links.
+- Horizontal dividers.
+- Embeds where safe.
+- Callout blocks.
+- Table of contents.
+- Internal links.
+- Draft saving.
+- Preview.
+
+Store structured editor JSON as the primary editable representation.
+
+Generate sanitized HTML for public rendering.
+
+Do not trust unsanitized HTML supplied by the browser or AI model.
+
+## 19.2 Blog management
+
+Admins can:
+
+- Create posts.
+- Edit posts.
+- Save drafts.
+- Preview posts.
+- Schedule posts.
+- Publish posts.
+- Unpublish posts.
+- Archive posts.
+- Delete posts.
+- Restore revisions.
+- Manage categories.
+- Manage tags.
+- Upload featured images.
+- Add authors.
+- Manage SEO metadata.
+
+Blog post statuses:
+
+- Draft.
+- In review.
+- Scheduled.
+- Published.
+- Archived.
+
+Published posts must have unique slugs.
+
+## 19.3 AI-assisted blog writing
+
+Integrate AI models to assist administrators with blog creation.
+
+AI must be an assistant, not an autonomous publishing system.
+
+Create an AI provider abstraction that supports multiple model providers.
+
+Potential integrations include:
+
+- OpenAI-compatible APIs.
+- Anthropic.
+- Google Gemini.
+- Other compatible providers.
+
+The system must not be locked to one AI provider.
+
+Allow authorized administrators to configure model providers and default models.
+
+## 19.4 AI blog tools
+
+Provide the following AI-assisted actions:
+
+### Research and outline
+
+- Generate article outlines.
+- Suggest headings.
+- Suggest questions to answer.
+- Suggest related topics.
+- Suggest internal links.
+- Identify missing sections.
+
+### Writing assistance
+
+- Generate an initial draft.
+- Expand a selected section.
+- Rewrite selected text.
+- Improve clarity.
+- Simplify technical explanations.
+- Change tone.
+- Fix grammar.
+- Summarize content.
+- Generate introductions and conclusions.
+
+### SEO assistance
+
+- Suggest SEO titles.
+- Suggest meta descriptions.
+- Suggest focus keywords.
+- Suggest related keyword variations.
+- Suggest URL slugs.
+- Suggest internal links.
+- Suggest image alt text.
+- Suggest FAQ questions.
+- Evaluate heading structure.
+
+### Technical content assistance
+
+- Explain storage concepts.
+- Draft provider integration tutorials.
+- Generate documentation drafts.
+- Create troubleshooting guides.
+- Convert technical notes into structured articles.
+
+AI-generated technical claims must be verified before publication.
+
+Do not let AI invent supported integrations, product functionality, prices, benchmarks, security certifications, customer testimonials, or legal claims.
+
+## 19.5 AI generation workflow
+
+1. Admin creates a blog draft.
+2. Admin enters topic, audience, intent, and optional keywords.
+3. AI generates an outline.
+4. Admin reviews and edits the outline.
+5. AI generates selected sections or a complete draft.
+6. Admin edits content in Tiptap.
+7. AI suggests SEO metadata.
+8. Admin previews the final article.
+9. Admin submits it for review or publishes it.
+10. The system records who authorized publication.
+
+AI must never publish content automatically by default.
+
+Require explicit human publication approval.
+
+## 19.6 AI content controls
+
+Implement:
+
+- Model selection.
+- Provider selection.
+- Configurable generation parameters.
+- Maximum token/output limits.
+- Generation history.
+- Retry.
+- Cancellation.
+- Usage tracking.
+- Error handling.
+- Admin-only access.
+- Rate limiting.
+
+Store:
+
+- AI provider.
+- Model identifier.
+- Prompt template version.
+- Generation timestamp.
+- Requesting administrator.
+- Input topic and instructions.
+- Generated output reference.
+- Usage metadata where available.
+- Associated blog post.
+- Human review status.
+
+Do not store provider API keys in browser storage.
+
+Do not send customer storage credentials, private files, support tickets, or unnecessary personal information to AI providers.
+
+Do not send full private user content to AI models unless a separately authorized feature explicitly requires it.
+
+## 19.7 AI prompt management
+
+Create reusable, versioned prompt templates for:
+
+- Blog outlines.
+- Article drafts.
+- Section rewriting.
+- SEO metadata.
+- FAQ generation.
+- Technical documentation.
+- Help articles.
+
+Prompts must include DockMore's verified product information and instruct models not to fabricate product capabilities.
+
+Allow administrators to edit prompt templates with audit history.
+
+## 19.8 AI usage and costs
+
+Track AI usage by:
+
+- Provider.
+- Model.
+- Administrator.
+- Operation.
+- Token usage where available.
+- Estimated cost where reliable.
+
+Do not expose provider API keys to administrators through ordinary API responses.
+
+Create configurable model restrictions and usage budgets to prevent uncontrolled costs.
+
+---
+
+# 20. Admin Dashboard
+
+Build a secure, separate administration dashboard.
 
 Only authorized DockMore administrators can access it.
 
-Features:
+Use server-side authorization and role checks.
 
-- User management.
-- Workspace management.
-- Subscription overview.
-- Plan management.
-- Payment overview.
-- Failed-payment monitoring.
-- Usage analytics.
-- Provider connection statistics.
-- Background-job monitoring.
-- System health.
-- Audit logs.
-- Abuse monitoring.
-- Account suspension.
+Never rely on hiding admin navigation links.
 
-Administrators must not be able to casually browse private customer files or retrieve provider credentials.
+## 20.1 Admin overview
 
-Use narrowly scoped operational access and log privileged actions.
+Display:
 
-Never rely on a frontend-only admin check.
+- Total registered users.
+- Active users.
+- New registrations.
+- Active subscriptions.
+- Free users.
+- Paid users.
+- Subscription changes.
+- Payment totals.
+- Failed payments.
+- Refund totals.
+- Usage statistics.
+- Connected storage accounts.
+- Transfer activity.
+- Background-job health.
+- Open support tickets.
+- Published blog count.
+- Blog performance metrics where analytics are configured.
 
----
+Use accurate metrics with clearly defined time periods.
 
-# 19. API Architecture
+Do not fabricate revenue or conversion figures.
 
-Use `/api/v1`.
+## 20.2 User management
 
-## Authentication
+Admins can:
 
-Better Auth handles authentication endpoints.
+- Search users.
+- View account status.
+- View workspace metadata.
+- View subscription status.
+- Suspend accounts.
+- Restore accounts.
+- Review account activity.
+- Initiate documented account support workflows.
 
-## Workspaces
+Sensitive actions must require appropriate permission and create audit records.
 
-```text
-GET    /api/v1/workspaces
-GET    /api/v1/workspaces/:id
-PATCH  /api/v1/workspaces/:id
-```
+Do not expose provider secrets.
 
-## Storage connections
+## 20.3 Plan management
 
-```text
-GET    /api/v1/connections
-POST   /api/v1/connections
-GET    /api/v1/connections/:id
-POST   /api/v1/connections/:id/validate
-DELETE /api/v1/connections/:id
-```
+Admins can:
 
-## Files
+- Create plans.
+- Edit plans.
+- Activate/deactivate plans.
+- Configure prices.
+- Configure monthly/yearly billing.
+- Configure limits.
+- Configure features.
+- Configure plan visibility.
 
-```text
-GET    /api/v1/files
-GET    /api/v1/files/:id
-POST   /api/v1/files/upload
-GET    /api/v1/files/:id/download
-PATCH  /api/v1/files/:id
-DELETE /api/v1/files/:id
-```
+Do not silently change an existing customer's historical subscription terms.
 
-## Transfers
+Use plan versions or explicit migration policies.
 
-```text
-GET    /api/v1/transfers
-POST   /api/v1/transfers
-GET    /api/v1/transfers/:id
-POST   /api/v1/transfers/:id/cancel
-POST   /api/v1/transfers/:id/retry
-```
+## 20.4 Subscription and payment management
 
-## Billing
+Admins can:
 
-```text
-GET    /api/v1/billing/subscription
-GET    /api/v1/billing/plans
-POST   /api/v1/billing/checkout
-POST   /api/v1/billing/portal
-POST   /api/v1/billing/cancel
-GET    /api/v1/billing/payments
-GET    /api/v1/billing/invoices
-```
+- View subscriptions.
+- View payment history.
+- View gateway event history.
+- Review failed payments.
+- View refunds.
+- Reconcile subscription status.
+- Review invoice metadata.
 
-## Usage
+Refund actions must use authorized billing-provider operations and be audited.
 
-```text
-GET    /api/v1/usage
-GET    /api/v1/usage/history
-```
+Never manually mark a payment as successful without verified evidence.
 
-## Search
+## 20.5 Storage and transfer administration
 
-```text
-GET    /api/v1/search
-```
+Admins can review:
 
-## Synchronization
+- Connection counts.
+- Provider distribution.
+- Connection errors.
+- Transfer queue health.
+- Failed transfer jobs.
+- Processing usage.
+- System resource usage.
 
-```text
-POST   /api/v1/sync
-GET    /api/v1/sync/status
-```
+Do not provide unrestricted access to customer file contents.
 
-## Webhooks
+## 20.6 Blog administration
 
-```text
-POST   /api/v1/webhooks/billing/:provider
-POST   /api/v1/webhooks/storage/:provider
-```
+Provide:
 
-Every endpoint must:
+- Blog list.
+- Create and edit.
+- Rich text editor.
+- AI writing assistant.
+- SEO editor.
+- Categories.
+- Tags.
+- Featured images.
+- Preview.
+- Scheduling.
+- Publishing workflow.
+- Revision history.
+- Author management.
+- Content status filters.
 
-1. Authenticate the request.
-2. Resolve the active workspace.
-3. Verify ownership.
-4. Validate request data.
-5. Check permissions.
-6. Check applicable subscription entitlements.
-7. Apply rate limits.
-8. Execute business logic.
-9. Return normalized responses.
-10. Avoid exposing internal secrets or sensitive errors.
+## 20.7 Support administration
 
----
+Provide:
 
-# 20. Security Requirements
+- Ticket queue.
+- Assignment.
+- Replies.
+- Internal notes.
+- Priority.
+- Status.
+- Customer history.
+- Knowledge base management.
 
-Security is a critical product requirement.
+## 20.8 Website and SEO administration
 
-## Provider credentials
+Provide:
 
-- Encrypt credentials using AES-256-GCM or an equivalent authenticated encryption mechanism.
-- Use envelope encryption.
-- Support key rotation.
-- Use KMS or a secure key-management service in production.
-- Associate encrypted credentials with their owner and connection.
-- Never expose credentials in API responses.
-- Never log credentials.
-- Never place credentials in browser storage.
+- Public page metadata.
+- Homepage content configuration where appropriate.
+- SEO defaults.
+- Social sharing defaults.
+- Redirect management.
+- Sitemap status.
+- Robots configuration.
+- Blog SEO overview.
+- Public FAQ management.
+- Help-center article management.
 
-## OAuth
+Do not allow admin changes to disable security protections or expose private routes to search engines.
 
-- Validate OAuth state.
-- Use PKCE where supported.
-- Validate redirect URIs.
-- Securely persist refresh tokens.
-- Handle token expiration.
-- Revoke tokens when appropriate.
+## 20.9 Admin roles
 
-## S3 endpoint protection
+Support role-based access.
 
-Custom S3 endpoints introduce SSRF risks.
+Initial roles:
 
-Implement:
+- `super_admin`
+- `admin`
+- `content_admin`
+- `support_admin`
+- `billing_admin`
 
-- HTTPS requirements by default.
-- DNS validation.
-- Blocking of loopback addresses.
-- Blocking of private and link-local addresses.
-- Blocking of cloud metadata endpoints.
-- DNS rebinding protections.
-- Redirect restrictions.
-- Outbound network controls.
+Suggested permissions:
 
-Private endpoints should only be permitted through explicitly configured, controlled self-hosted environments.
+| Capability | Super admin | Admin | Content admin | Support admin | Billing admin |
+|---|---|---|---|---|---|
+| Full system settings | Yes | Configurable | No | No | No |
+| User management | Yes | Yes | No | Limited | Limited |
+| Blog management | Yes | Yes | Yes | No | No |
+| AI blog tools | Yes | Yes | Yes | No | No |
+| Support tickets | Yes | Yes | No | Yes | No |
+| Billing management | Yes | Configurable | No | No | Yes |
+| Plan management | Yes | Configurable | No | No | Configurable |
+| Audit logs | Yes | Configurable | No | Limited | Limited |
 
-## SaaS isolation
-
-- Tenant-scoped database queries.
-- Strict authorization.
-- Secure background-job ownership.
-- No cross-tenant file access.
-- No cross-tenant billing access.
-- No cross-tenant usage access.
-- Rate limiting.
-- Audit logging.
-
-## Additional requirements
-
-- HTTPS.
-- Secure cookies.
-- CSRF protections where applicable.
-- XSS prevention.
-- Content-type validation.
-- File-size limits.
-- Malware-scanning integration where commercially appropriate.
-- Secret redaction.
-- Dependency auditing.
-- Security headers.
-- Backup and recovery procedures.
+All sensitive admin actions must be logged.
 
 ---
 
-# 21. Privacy and Data Ownership
+# 21. SEO and Blog Analytics
 
-DockMore must be transparent about data ownership.
+Where analytics integrations are configured, provide reporting for:
 
-## Customer owns
+- Published posts.
+- Blog page views.
+- Popular articles.
+- Search traffic.
+- Referral traffic.
+- Conversion events.
+- Signup attribution.
 
-- Actual files.
-- External storage accounts.
-- External provider billing.
-- Provider access policies.
+Support integration with analytics and search-console services through secure server-side configuration where possible.
 
-## DockMore manages
+Do not scrape restricted services or fabricate analytics.
 
-- User accounts.
-- Workspace metadata.
-- Storage connection metadata.
-- Encrypted credentials.
-- Cached file metadata.
-- Transfer records.
-- Usage records.
-- Subscription and payment metadata.
-- Activity history.
+Use privacy-respecting analytics practices and disclose tracking appropriately.
 
-## Data deletion
-
-When a user disconnects a storage provider:
-
-- Stop new operations.
-- Handle or cancel active jobs safely.
-- Revoke OAuth authorization where appropriate.
-- Remove encrypted credentials.
-- Invalidate cached metadata as required.
-- Preserve appropriate audit records.
-
-Never delete files from the external provider merely because the user disconnects.
-
-When a DockMore account is deleted:
-
-- Stop active operations.
-- Apply the documented retention policy.
-- Remove credentials securely.
-- Delete or anonymize application data according to policy and legal requirements.
-- Do not delete external customer files.
+Never expose analytics credentials to the browser.
 
 ---
 
-# 22. Background Processing
+# 22. Customer Notifications
 
-Use BullMQ and Redis.
+Support:
 
-Required queues:
-
-- Transfer queue.
-- Upload queue.
-- Download queue.
-- Metadata synchronization queue.
-- Indexing queue.
-- Cleanup queue.
-- Billing reconciliation queue.
-- Notification queue.
-
-Every job must include:
-
-- Job ID.
-- Workspace ID.
-- Owner ID.
-- Resource IDs.
-- Idempotency key.
-- Creation timestamp.
-
-Implement:
-
-- Bounded concurrency.
-- Retry policies.
-- Exponential backoff.
-- Job timeouts.
-- Cancellation.
-- Dead-letter handling.
-- Graceful shutdown.
-- Recovery after worker restarts.
-
-Apply subscription and fair-use policies without allowing a user to monopolize shared infrastructure.
-
----
-
-# 23. Search and Indexing
-
-Implement metadata indexing across connected providers.
-
-Features:
-
-- Search by filename.
-- Search by file type.
-- Search by provider.
-- Search by modified date.
-- Search by size.
-- Search by folder.
-- Advanced filters for eligible plans.
-
-Do not index customer file contents by default.
-
-Content-based indexing requires explicit product approval, privacy analysis, and an appropriate security design.
-
----
-
-# 24. Notifications
-
-Implement notifications for:
-
-- Welcome and onboarding.
-- Successful connection.
-- Failed connection.
+- Welcome email.
+- Email verification.
+- Password reset.
+- Connection success.
+- Connection failure.
 - Reauthorization required.
 - Transfer completion.
 - Transfer failure.
 - Usage limit reached.
 - Subscription activation.
 - Payment failure.
-- Subscription renewal.
-- Cancellation confirmation.
-- Security-related events.
+- Renewal.
+- Cancellation.
+- Support ticket updates.
+- Security notifications.
 
 Support in-app and email notifications.
 
-Avoid sending unnecessary marketing email without appropriate consent.
+Respect applicable consent and unsubscribe requirements for marketing messages.
 
 ---
 
-# 25. Marketing and Conversion
+# 23. Security and Privacy
 
-DockMore is a commercial SaaS product.
+## Provider credentials
 
-The public website should clearly explain:
+- AES-256-GCM or equivalent authenticated encryption.
+- Envelope encryption.
+- Secure key management.
+- Key rotation.
+- Owner and connection-bound authenticated data.
+- No credentials in logs.
+- No credentials in browser responses.
 
-- What DockMore does.
-- Why BYOS is useful.
-- Supported storage providers.
-- What DockMore stores.
-- What DockMore does not store.
-- Subscription benefits.
-- Pricing.
-- Security and privacy.
-- How to get started.
+## SaaS isolation
 
-Include:
+- Workspace-scoped database queries.
+- Server-side authorization.
+- Background-job ownership checks.
+- Tenant-specific billing access.
+- Tenant-specific usage access.
+- Rate limiting.
 
-- Clear calls to action.
-- Free-tier registration.
-- Pricing comparison.
-- Provider compatibility information.
-- Documentation.
-- FAQ.
-- Legal pages.
+## OAuth
 
-Never make misleading claims about unlimited storage, unlimited bandwidth, or universal provider compatibility.
+- Validate state.
+- Use PKCE where supported.
+- Validate redirect URIs.
+- Secure refresh-token storage.
+- Handle expiration and revocation.
+
+## Custom S3 endpoint security
+
+- HTTPS by default.
+- DNS validation.
+- Block loopback and private addresses.
+- Block link-local and metadata endpoints.
+- Prevent DNS rebinding.
+- Restrict redirects.
+- Control outbound network access.
+
+## AI security
+
+- Store AI keys server-side.
+- Restrict access to AI settings.
+- Apply usage budgets.
+- Avoid sending secrets to models.
+- Treat model output as untrusted.
+- Sanitize generated HTML.
+- Validate generated links and embeds.
+- Require human publication approval.
+
+## Admin security
+
+- Server-side role enforcement.
+- Audit logs.
+- Strong session protection.
+- Rate limits.
+- Sensitive-action confirmation.
+- Least-privilege permissions.
+
+---
+
+# 24. Data Ownership and Retention
+
+Customers own their external files and storage accounts.
+
+DockMore manages:
+
+- Account metadata.
+- Workspace data.
+- Encrypted provider credentials.
+- Cached file metadata.
+- Transfer records.
+- Usage records.
+- Billing metadata.
+- Support records.
+- Public content.
+
+Disconnecting a provider must not delete external files.
+
+Account deletion must:
+
+- Stop new operations.
+- Handle active jobs safely.
+- Remove credentials securely.
+- Apply documented data-retention rules.
+- Remove or anonymize application data as legally required.
+- Preserve external files.
+
+Define separate retention policies for billing, security, support, analytics, and operational records.
+
+---
+
+# 25. API Architecture
+
+Use `/api/v1`.
+
+Core routes:
+
+```text
+/api/v1/workspaces
+/api/v1/connections
+/api/v1/files
+/api/v1/transfers
+/api/v1/search
+/api/v1/sync
+/api/v1/billing
+/api/v1/usage
+/api/v1/support/tickets
+/api/v1/support/messages
+/api/v1/admin/users
+/api/v1/admin/plans
+/api/v1/admin/subscriptions
+/api/v1/admin/payments
+/api/v1/admin/blogs
+/api/v1/admin/ai
+/api/v1/admin/support
+/api/v1/admin/seo
+/api/v1/webhooks/billing/:provider
+/api/v1/webhooks/storage/:provider
+```
+
+Public blog pages should preferably use server-side data access rather than unnecessarily exposing administrative APIs.
+
+Every API endpoint must:
+
+1. Authenticate where required.
+2. Resolve workspace ownership where required.
+3. Authorize the operation.
+4. Validate inputs with Zod.
+5. Check subscription entitlements where applicable.
+6. Apply rate limits.
+7. Use idempotency for retried actions.
+8. Return normalized responses.
+9. Avoid exposing secrets or internal errors.
+
+Public endpoints must have appropriate abuse protection.
 
 ---
 
@@ -1663,41 +1835,36 @@ Use Docker Compose for initial deployment.
 
 Services:
 
-```text
-docker-compose
-│
-├── Next.js application
-├── Background worker
-├── Redis
-└── Reverse proxy
-```
+- Next.js application.
+- Background worker.
+- Redis.
+- Reverse proxy.
 
-External managed services:
+External services:
 
 - MongoDB Atlas.
-- Payment gateway.
-- Email provider.
-- KMS/key-management service.
-- Monitoring and error tracking.
+- Payment gateways.
+- Email service.
+- AI model providers.
+- Key management.
+- Monitoring.
 
 Production requirements:
 
-- TLS.
-- Environment-specific configuration.
+- HTTPS.
 - Secret management.
 - Health checks.
 - Graceful shutdown.
 - Database backups.
 - Restore testing.
 - Redis authentication and isolation.
-- Resource limits.
 - Queue monitoring.
+- Resource limits.
 - Structured logging.
 - Error monitoring.
-- Rate limiting.
-- Deployment rollback procedure.
+- Deployment rollback.
 
-Do not put secret environment variables in `NEXT_PUBLIC_*`.
+Never place secret variables in `NEXT_PUBLIC_*`.
 
 ---
 
@@ -1709,29 +1876,33 @@ Use Vitest and Playwright.
 
 Test:
 
-- Authentication helpers.
-- Workspace authorization.
-- Encryption and decryption.
+- Authentication.
+- Authorization.
+- Workspace isolation.
+- Encryption.
 - Provider adapters.
 - Entitlement checks.
 - Usage metering.
-- Billing state transitions.
-- Transfer calculations.
-- File normalization.
+- Billing transitions.
+- AI provider adapters.
+- Blog publishing.
+- SEO metadata generation.
+- Content sanitization.
 
 ## Integration tests
 
 Test:
 
-- MongoDB operations.
-- Redis queues.
-- Billing webhook verification.
-- Provider connections.
-- Uploads.
-- Downloads.
-- Transfers.
+- MongoDB.
+- Redis.
+- Storage providers.
+- Payment webhooks.
 - Subscription changes.
 - Usage recording.
+- AI generation.
+- Blog revisions.
+- Support tickets.
+- Email notifications.
 
 ## End-to-end tests
 
@@ -1739,303 +1910,345 @@ Test:
 
 1. Registration.
 2. Email verification.
-3. Login.
-4. Personal workspace creation.
-5. Free subscription creation.
-6. Provider connection.
-7. File browsing.
-8. Upload.
-9. Download.
-10. Cross-provider transfer.
-11. Upgrade.
-12. Payment verification.
-13. Paid feature access.
-14. Downgrade.
-15. Cancellation.
-16. Account deletion.
+3. Workspace creation.
+4. Free plan assignment.
+5. Provider connection.
+6. File browsing.
+7. Upload and download.
+8. Cross-provider transfer.
+9. Subscription checkout.
+10. Payment webhook verification.
+11. Paid feature access.
+12. Cancellation.
+13. Support ticket creation.
+14. Admin support response.
+15. Blog creation.
+16. AI-assisted blog generation.
+17. Blog preview.
+18. Blog publication.
+19. SEO metadata.
+20. Public marketing pages.
+21. Account deletion.
 
 ## Security tests
 
 Test:
 
-- Cross-tenant access attempts.
-- Unauthorized billing access.
+- Cross-tenant access.
+- Unauthorized admin access.
+- Subscription spoofing.
 - Credential leakage.
 - OAuth state validation.
 - SSRF protection.
 - Webhook replay.
-- Duplicate job execution.
+- Duplicate jobs.
 - Usage-limit bypass.
-- Subscription spoofing.
-- Background-job authorization.
+- AI prompt abuse.
+- Unsanitized HTML.
+- Private-page indexing.
 
 ---
 
-# 28. Explicit Product Limitations
-
-The following limitations must be communicated accurately.
+# 28. Explicit Product Limitations and Non-Goals
 
 ## Storage limitations
 
-- DockMore does not provide its own file-storage capacity.
-- Storage availability depends on the customer's provider.
+- DockMore does not provide storage capacity.
 - External provider charges remain the customer's responsibility.
 - Provider API limits apply.
-- Some operations may not be supported by all providers.
-- File metadata may become stale.
+- Some provider operations are unsupported.
+- Cached metadata may become stale.
 
 ## Synchronization limitations
 
 - Initial synchronization is metadata-focused.
-- Real-time synchronization is not universally supported.
-- Automatic two-way content synchronization is out of scope.
-- Automatic deletion propagation is not supported initially.
+- Real-time synchronization is not universal.
+- Automatic two-way content sync is out of scope.
+- Automatic deletion propagation is unsupported initially.
 
 ## Transfer limitations
 
-- Transfer speed depends on provider APIs and network performance.
-- Some transfers require data to pass through DockMore infrastructure.
+- Speed depends on provider APIs and network performance.
+- Some transfers pass through DockMore infrastructure.
 - Large transfers may take considerable time.
-- Some providers impose rate limits.
-- Cross-provider transfers may incur provider egress costs.
-- Verification capabilities differ by provider.
+- Provider egress charges may apply.
+- Verification capabilities differ.
 
 ## SaaS limitations
 
-- Features depend on subscription entitlements.
+- Paid features depend on entitlements.
 - Shared infrastructure is subject to fair-use policies.
 - Downgrades may restrict functionality.
-- Payment availability depends on the supported billing provider and region.
-- Billing and subscription state may be temporarily delayed while verified webhook events are processed.
+- Payment gateway availability depends on supported regions.
+- Gateway approval is not guaranteed by the existence of compliance pages.
 
-## Provider limitations
+## AI limitations
 
-- Not every provider supports identical folder semantics.
-- Not every provider supports native copy or move.
-- Some providers have limited metadata.
-- Some providers require OAuth reauthorization.
-- Some providers expose limited storage usage information.
+- AI content may contain incorrect claims.
+- AI-generated content requires human review.
+- Model availability depends on configured providers.
+- AI usage may incur additional costs.
+- AI output must not be treated as legal or compliance approval.
+- AI must not automatically publish content by default.
 
----
+## Explicitly out of scope for initial release
 
-# 29. Features Explicitly Out of Scope for Initial Release
-
-Do not implement these without explicit approval:
-
-- DockMore-owned cloud storage.
+- DockMore-owned storage.
 - Unlimited storage promises.
-- Desktop synchronization client.
-- Virtual filesystem or network drive.
+- Desktop sync client.
+- Virtual filesystem.
 - Automatic two-way content synchronization.
-- Automatic cross-provider deletion propagation.
+- Automatic deletion propagation.
 - Distributed storage.
 - Peer-to-peer storage.
-- Team collaboration.
-- Organization membership and invitations.
+- Full team collaboration.
 - Enterprise SSO.
-- Enterprise compliance certifications.
-- AI file analysis.
-- Automatic content classification.
-- Customer file-content indexing by default.
-- Public file-sharing marketplace.
 - White-label SaaS.
-- Reseller functionality.
-
-Architecture may be designed for future extensibility, but these are not MVP deliverables.
+- Reseller platform.
+- AI analysis of customer files.
+- Automatic public blog publishing.
 
 ---
 
-# 30. Implementation Roadmap
+# 29. Implementation Roadmap
 
-## Phase 1 — SaaS foundation
+## Phase 1 — Foundation
 
 - Next.js setup.
 - Better Auth.
 - MongoDB.
-- Personal workspace creation.
+- Personal workspaces.
 - Tenant isolation.
 - shadcn/ui design system.
-- Marketing website.
-- User dashboard.
+- Public website foundation.
 
-## Phase 2 — Subscription foundation
+## Phase 2 — SaaS subscriptions
 
-- Plan configuration.
+- Plans.
 - Subscription models.
-- Entitlement service.
+- Entitlements.
 - Usage metering.
-- Free plan.
+- Free tier.
 - Pricing page.
-- Billing adapter.
-- Payment gateway integration.
-- Webhook verification.
+- Billing adapters.
+- Payment webhooks.
 
-## Phase 3 — Storage providers
+## Phase 3 — Compliance and public trust
+
+- About page.
+- Contact page.
+- Pricing details.
+- Terms.
+- Privacy.
+- Refund policy.
+- Cancellation policy.
+- Digital delivery policy.
+- FAQ.
+- Support entry point.
+
+## Phase 4 — Storage providers
 
 - Provider contract.
-- Provider registry.
 - S3 adapter.
 - Cloudflare R2.
-- Custom S3 endpoints.
-- Google Drive OAuth.
-- Secure credential storage.
+- Custom S3.
+- Google Drive.
+- Secure credentials.
 
-## Phase 4 — File management
+## Phase 5 — File management
 
 - Unified explorer.
-- File listing.
-- Folder navigation.
 - Upload.
 - Download.
-- Rename.
-- Delete.
+- File operations.
 - Search.
 - Favorites.
 - Recent files.
 
-## Phase 5 — Transfer engine
+## Phase 6 — Transfer engine
 
-- BullMQ.
 - Redis.
-- Background worker.
+- BullMQ.
+- Worker.
 - Cross-provider transfers.
-- Progress tracking.
+- Progress.
 - Retry.
 - Cancellation.
 - Verification.
-- Transfer usage metering.
 
-## Phase 6 — Advanced SaaS features
+## Phase 7 — SEO marketing website
 
-- Scheduled metadata synchronization.
-- Advanced search.
+- Feature pages.
+- Provider pages.
+- Integration pages.
+- Comparison pages.
+- SEO metadata.
+- Sitemap.
+- Robots.
+- Structured data.
+- Internal linking.
+
+## Phase 8 — Blog and AI CMS
+
+- Tiptap editor.
+- Blog management.
+- Revisions.
+- Scheduling.
+- SEO controls.
+- AI provider abstraction.
+- AI outline generation.
+- AI writing assistance.
+- AI SEO assistance.
+- Human approval workflow.
+
+## Phase 9 — Customer support
+
+- Help center.
+- Knowledge base.
+- Support tickets.
+- Admin ticket management.
+- Email notifications.
+
+## Phase 10 — Admin dashboard
+
+- User management.
+- Billing management.
+- Plan management.
 - Usage analytics.
-- Notifications.
-- Subscription upgrade and downgrade.
-- Billing history.
-- Account management.
+- Storage monitoring.
+- Blog management.
+- AI controls.
+- Support management.
+- SEO settings.
+- Audit logs.
 
-## Phase 7 — Administration and production
+## Phase 11 — Production hardening
 
-- Admin dashboard.
-- Monitoring.
-- Abuse controls.
 - Security testing.
-- Backup and recovery.
 - Performance testing.
+- Monitoring.
+- Backups.
+- Recovery.
+- Payment reconciliation.
 - Deployment automation.
 
-## Phase 8 — Future expansion
+## Phase 12 — Future expansion
 
 - Additional storage providers.
 - Team workspaces.
 - Organization subscriptions.
-- Shared storage connections.
-- Role-based access.
+- Shared connections.
 - Advanced automation.
 
 ---
 
-# 31. Development Standards
+# 30. Development Standards
 
 Every implementation must:
 
 - Use TypeScript.
-- Use strict types.
+- Follow established repository patterns.
 - Validate inputs with Zod.
-- Follow established project conventions.
 - Keep business logic in services.
-- Keep database access in repositories or model-backed data services.
 - Use centralized authorization.
-- Use centralized entitlement validation.
-- Use centralized error handling.
+- Use centralized entitlements.
 - Use structured logging.
-- Avoid duplicate business logic.
-- Avoid exposing secrets.
-- Avoid unnecessary dependencies.
-- Include tests for important business rules.
+- Avoid duplicate logic.
+- Include appropriate tests.
 - Support loading, empty, success, and error states.
-- Use shadcn/ui for interface components.
+- Use shadcn/ui.
+- Follow accessible design practices.
+- Provide responsive layouts.
+- Include SEO metadata on public pages.
+- Use human approval for public content publication.
 
 Never:
 
-- Trust client-side subscription status.
+- Trust frontend subscription status.
 - Trust client-provided ownership IDs.
-- expose provider credentials.
-- bypass entitlement checks.
-- access customer records without workspace authorization.
-- run long transfers inside HTTP requests.
-- silently delete external files.
-- assume every provider supports every operation.
-- advertise unsupported functionality.
+- Expose credentials.
+- Bypass entitlement checks.
+- Allow cross-tenant access.
+- Run long transfers inside HTTP requests.
+- Publish unreviewed AI content automatically.
+- Fabricate company information.
+- Fabricate customer testimonials.
+- Fabricate payment or security certifications.
+- Index private pages.
+- Claim unsupported integrations or capabilities.
 
 ---
 
-# 32. Definition of Done
+# 31. Definition of Done
 
 A feature is complete only when:
 
-1. It meets the product requirements.
+1. It meets its product requirements.
 2. It follows the architecture.
 3. It enforces tenant isolation.
-4. It validates all inputs.
-5. It checks subscription entitlements where applicable.
-6. It handles provider errors.
-7. It has appropriate loading and error states.
+4. It validates input.
+5. It checks entitlements where applicable.
+6. It handles provider and service errors.
+7. It includes appropriate UI states.
 8. It does not leak credentials.
 9. It has appropriate tests.
 10. It is documented.
-11. It does not violate product limitations.
+11. It respects product limitations.
+12. Public pages include appropriate SEO configuration.
+13. Administrative actions are permission-checked and audited.
+14. Public content is reviewed before publication.
 
-A feature is not production-ready merely because its UI works.
+A working UI alone does not mean a feature is production-ready.
 
 ---
 
-# 33. Non-Negotiable Product Principles
+# 32. Non-Negotiable Product Principles
 
-1. Users own their external storage accounts and files.
-2. DockMore provides the management platform, not the storage capacity.
+1. Customers own their external storage accounts and files.
+2. DockMore provides management software, not storage capacity.
 3. Every customer-owned resource is tenant-scoped.
 4. Every paid capability is enforced server-side.
 5. Billing events must be verified.
-6. Provider credentials must remain encrypted and server-side.
-7. Provider operations must use adapters.
+6. Provider credentials remain encrypted and server-side.
+7. Provider operations use adapters.
 8. Transfers must be recoverable and safe.
-9. Metadata caches must not be treated as the source of truth.
+9. Metadata caches are not the source of truth.
 10. Subscription downgrades must not cause silent data loss.
-11. Disconnecting a provider must never automatically delete external files.
-12. Pricing and quotas must be configurable.
-13. The application must be transparent about third-party costs and limitations.
-14. The initial SaaS product is optimized for personal users, with future team support as an extension.
+11. Disconnecting a provider never automatically deletes external files.
+12. Pricing and quotas are configurable.
+13. AI content requires human review before publication.
+14. SEO pages must provide real value.
+15. Payment compliance pages must reflect actual business policies.
+16. Admin access must be permission-controlled and audited.
+17. Public content must never expose private customer data.
+18. The initial SaaS is optimized for individual users, with future organization support.
 
 ---
 
-# 34. Final Product Vision
+# 33. Final Product Vision
 
 DockMore is a subscription-based BYOS cloud-storage management SaaS.
 
-It gives users a centralized interface for managing files across their existing cloud-storage providers without forcing them to migrate their files into DockMore-owned storage.
+It provides a centralized experience for managing files across existing cloud-storage providers without requiring users to migrate their files into DockMore-owned storage.
+
+The commercial platform includes:
+
+- Subscription-based access.
+- Multi-tenant architecture.
+- Secure provider integrations.
+- Unified file management.
+- Cross-cloud transfers.
+- Search and metadata synchronization.
+- SEO-focused marketing website.
+- Public pricing and trust pages.
+- Payment gateway onboarding and compliance information.
+- Customer support and knowledge base.
+- Admin dashboard.
+- AI-assisted blog and content management.
+- Usage analytics and billing administration.
 
 Users bring their own storage.
 
-DockMore provides the tools, management, search, transfers, automation, and unified experience.
+DockMore provides the tools, management, search, transfers, automation, support, and unified experience.
 
 **One platform. Multiple cloud providers. Your storage. Your control.**
-
-<!-- BEGIN:nextjs-agent-rules -->
-
-## This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
-
-<!-- BEGIN:nextjs-agent-upgrade -->
-
-## Next.js upgrade reminders
-
-Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
-
-<!-- END:nextjs-agent-upgrade -->
