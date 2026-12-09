@@ -30,6 +30,17 @@ export function formatRelativeDate(dateInput?: string | Date | null): string {
   });
 }
 
+export function formatDate(dateInput?: string | Date | null): string {
+  if (!dateInput) return "—";
+  const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
 export function formatDateTime(dateInput?: string | Date | null): string {
   if (!dateInput) return "—";
   const date = typeof dateInput === "string" ? new Date(dateInput) : dateInput;

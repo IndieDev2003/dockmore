@@ -14,7 +14,12 @@ export interface ActivityLogAttrs {
     | "account"
     | "billing"
     | "workspace"
-    | "admin";
+    | "admin"
+    | "blog"
+    | "ai"
+    | "support"
+    | "seo"
+    | "help";
   resourceId?: string;
   resourceName?: string;
   status: "success" | "failure";
@@ -45,6 +50,11 @@ const ActivityLogSchema = new Schema<ActivityLogDocument>(
         "billing",
         "workspace",
         "admin",
+        "blog",
+        "ai",
+        "support",
+        "seo",
+        "help",
       ],
     },
     resourceId: { type: String },

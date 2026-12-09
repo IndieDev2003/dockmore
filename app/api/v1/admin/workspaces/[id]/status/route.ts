@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireAdminContext } from "@/lib/authorization/tenant";
+import { requireAdminPermission } from "@/lib/authorization/tenant";
 import { setAdminWorkspaceStatus } from "@/modules/admin/admin.service";
 
 const statusSchema = z.object({
@@ -9,7 +9,7 @@ const statusSchema = z.object({
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const ctx = await requireAdminContext(request);
+    const ctx = await requireAdminPermission("user_management", request);
     const { id } = await context.params;
     const body: unknown = await request.json();
     const parsed = statusSchema.parse(body);

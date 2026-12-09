@@ -1,23 +1,14 @@
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db/mongoose";
 import { logger } from "@/lib/logger";
-import { ActivityLogModel } from "@/models/activity-log.model";
+import { type ActivityLogAttrs, ActivityLogModel } from "@/models/activity-log.model";
 
 export interface RecordActivityInput {
   userId: string;
   workspaceId?: string | mongoose.Types.ObjectId;
   connectionId?: string | mongoose.Types.ObjectId;
   action: string;
-  resourceType:
-    | "connection"
-    | "file"
-    | "folder"
-    | "transfer"
-    | "sync"
-    | "account"
-    | "billing"
-    | "workspace"
-    | "admin";
+  resourceType: ActivityLogAttrs["resourceType"];
   resourceId?: string;
   resourceName?: string;
   status: "success" | "failure";

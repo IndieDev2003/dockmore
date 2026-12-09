@@ -4,6 +4,7 @@ import { closeAllQueues, getQueue, QUEUE_NAMES } from "@/lib/queue/queues";
 import { parseRedisConnectionConfig } from "@/lib/queue/redis";
 import { startBillingReconciliationWorker } from "@/workers/billing-reconciliation.worker";
 import { startCleanupWorker } from "@/workers/cleanup.worker";
+import { startContentWorker } from "@/workers/content.worker";
 import { startIndexingWorker } from "@/workers/indexing.worker";
 import { startNotificationWorker } from "@/workers/notification.worker";
 import { startSyncWorker } from "@/workers/sync.worker";
@@ -25,6 +26,7 @@ async function main() {
     startCleanupWorker(redisConfig),
     startBillingReconciliationWorker(redisConfig),
     startNotificationWorker(redisConfig),
+    startContentWorker(redisConfig),
   ];
 
   // Register recurring cleanup job every 30 minutes
@@ -53,6 +55,19 @@ async function main() {
     );
   }
 
+  // Register recurring scheduled blog publisher (human-approved posts only) every 5 minutes
+  const contentQueue = getQueue(QUEUE_NAMES.CONTENT);
+  if (contentQueue) {
+    await contentQueue.upsertJobScheduler(
+      "publish-scheduled-blogs",
+      { every: 5 * 60 * 1000 },
+      {
+        name: "publish-scheduled-blogs",
+        data: { reason: "scheduled", createdAt: new Date().toISOString() },
+      },
+    );
+  }
+
   logger.info("DockMore background workers started", {
     queues: [
       QUEUE_NAMES.TRANSFERS,
@@ -61,6 +76,7 @@ async function main() {
       QUEUE_NAMES.CLEANUP,
       QUEUE_NAMES.BILLING_RECONCILIATION,
       QUEUE_NAMES.NOTIFICATIONS,
+      QUEUE_NAMES.CONTENT,
     ],
   });
 

@@ -1,6 +1,12 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
 
-export type UserRole = "user" | "admin";
+export type UserRole =
+  | "user"
+  | "super_admin"
+  | "admin"
+  | "content_admin"
+  | "support_admin"
+  | "billing_admin";
 export type AccountStatus = "active" | "suspended" | "deletion_requested" | "deleted";
 
 export interface UserProfileAttrs {
@@ -22,7 +28,12 @@ export interface UserProfileDocument extends UserProfileAttrs, Document {
 const UserProfileSchema = new Schema<UserProfileDocument>(
   {
     userId: { type: String, required: true, unique: true, index: true },
-    role: { type: String, required: true, enum: ["user", "admin"], default: "user" },
+    role: {
+      type: String,
+      required: true,
+      enum: ["user", "super_admin", "admin", "content_admin", "support_admin", "billing_admin"],
+      default: "user",
+    },
     accountStatus: {
       type: String,
       required: true,

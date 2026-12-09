@@ -2,6 +2,10 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import { AppProviders } from "@/components/providers/app-providers";
+import { JsonLd } from "@/components/seo/json-ld";
+import { SITE_CONFIG } from "@/config/site";
+import { getBaseUrl } from "@/lib/seo/metadata";
+import { buildOrganizationJsonLd, buildWebSiteJsonLd } from "@/lib/seo/structured-data";
 import { cn } from "@/lib/utils";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -17,12 +21,16 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(getBaseUrl()),
   title: {
-    default: "DockMore — Unified Cloud Storage Manager",
+    default: SITE_CONFIG.defaultTitle,
     template: "%s | DockMore",
   },
-  description:
-    "Connect, browse, search, and transfer files across your own cloud storage providers from one secure unified interface.",
+  description: SITE_CONFIG.defaultDescription,
+  openGraph: {
+    siteName: SITE_CONFIG.brandName,
+    type: "website",
+  },
 };
 
 export const viewport: Viewport = {
@@ -42,6 +50,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       )}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
+        <JsonLd data={buildOrganizationJsonLd()} />
+        <JsonLd data={buildWebSiteJsonLd()} />
         <AppProviders>{children}</AppProviders>
       </body>
     </html>

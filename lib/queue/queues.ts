@@ -11,6 +11,7 @@ export const QUEUE_NAMES = {
   CLEANUP: "dockmore-cleanup",
   BILLING_RECONCILIATION: "dockmore-billing-reconciliation",
   NOTIFICATIONS: "dockmore-notifications",
+  CONTENT: "dockmore-content",
 } as const;
 
 export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];

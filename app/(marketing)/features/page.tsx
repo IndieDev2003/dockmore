@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { SeoBreadcrumbs } from "@/components/seo/breadcrumbs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,10 +12,15 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FEATURE_PAGES } from "@/config/site";
+import { buildPageMetadata } from "@/lib/seo/metadata";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Features & Supported Providers",
-};
+  description:
+    "Explore DockMore's unified cloud explorer, verified BullMQ cross-provider transfers, workspace metadata search, and honest provider capabilities.",
+  path: "/features",
+});
 
 const PROVIDER_MATRIX = [
   {
@@ -62,6 +68,12 @@ const PROVIDER_MATRIX = [
 export default function FeaturesPage() {
   return (
     <div className="mx-auto max-w-6xl space-y-12 px-4 py-14 sm:px-6">
+      <SeoBreadcrumbs
+        items={[
+          { name: "Home", path: "/" },
+          { name: "Features", path: "/features" },
+        ]}
+      />
       <div className="max-w-3xl space-y-3">
         <Badge variant="secondary">Platform Capabilities</Badge>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
@@ -159,6 +171,29 @@ export default function FeaturesPage() {
         </div>
         <Button render={<Link href="/register" />}>Create Free Account</Button>
       </div>
+
+      <section className="space-y-4">
+        <h2 className="text-xl font-semibold">Explore Feature Deep Dives</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {FEATURE_PAGES.map((feat) => (
+            <Card key={feat.slug}>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base">{feat.title}</CardTitle>
+                <CardDescription>{feat.description}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  render={<Link href={`/features/${feat.slug}`} />}
+                >
+                  Learn more
+                </Button>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

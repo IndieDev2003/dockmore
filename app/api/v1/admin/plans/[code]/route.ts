@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isPlanCode } from "@/config/plans";
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireAdminContext } from "@/lib/authorization/tenant";
+import { requireAdminPermission } from "@/lib/authorization/tenant";
 import { ValidationError } from "@/lib/errors";
 import { updateAdminPlan } from "@/modules/admin/admin.service";
 
@@ -46,7 +46,7 @@ const updatePlanSchema = z.object({
 
 export async function PATCH(request: Request, context: { params: Promise<{ code: string }> }) {
   try {
-    const ctx = await requireAdminContext(request);
+    const ctx = await requireAdminPermission("plan_management", request);
     const { code } = await context.params;
     if (!isPlanCode(code)) {
       throw new ValidationError(`Invalid plan code "${code}"`);

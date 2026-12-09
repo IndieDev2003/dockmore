@@ -44,7 +44,7 @@ export async function ensureUserBootstrap(user: {
 }> {
   await connectDB();
 
-  const desiredRole: UserRole = isConfiguredAdminEmail(user.email) ? "admin" : "user";
+  const desiredRole: UserRole = isConfiguredAdminEmail(user.email) ? "super_admin" : "user";
 
   let profile = await UserProfileModel.findOne({ userId: user.id });
   if (!profile) {
@@ -56,8 +56,8 @@ export async function ensureUserBootstrap(user: {
       timezone: "UTC",
       onboardingCompleted: false,
     });
-  } else if (desiredRole === "admin" && profile.role !== "admin") {
-    profile.role = "admin";
+  } else if (desiredRole === "super_admin" && profile.role === "user") {
+    profile.role = "super_admin";
     await profile.save();
   }
 

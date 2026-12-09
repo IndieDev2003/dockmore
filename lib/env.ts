@@ -34,6 +34,22 @@ const envSchema = z.object({
   BILLING_GRACE_PERIOD_DAYS: z.coerce.number().int().min(0).max(30).default(5),
   DOCKMORE_ADMIN_EMAILS: z.string().optional(),
   STORAGE_WEBHOOK_SECRET: z.string().optional(),
+
+  // Configurable business & compliance display fields (never fabricate legal IDs)
+  NEXT_PUBLIC_BUSINESS_LEGAL_NAME: z.string().optional(),
+  NEXT_PUBLIC_SUPPORT_EMAIL: z.string().optional(),
+  NEXT_PUBLIC_BUSINESS_ADDRESS: z.string().optional(),
+  NEXT_PUBLIC_SUPPORT_HOURS: z.string().optional(),
+
+  // Server-only AI provider credentials & defaults (never expose to browser)
+  AI_DEFAULT_PROVIDER: z.enum(["openai", "anthropic", "gemini"]).optional(),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_BASE_URL: z.string().optional(),
+  OPENAI_DEFAULT_MODEL: z.string().optional(),
+  ANTHROPIC_API_KEY: z.string().optional(),
+  ANTHROPIC_DEFAULT_MODEL: z.string().optional(),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_DEFAULT_MODEL: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

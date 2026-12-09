@@ -1,26 +1,31 @@
+import type { Metadata } from "next";
 import { type ReactNode, Suspense } from "react";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { AdminShell } from "@/components/admin/admin-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireAdminPageContext } from "@/lib/authorization/tenant";
-import { getUserEntitlements } from "@/modules/entitlements/entitlement.service";
+import { buildPageMetadata } from "@/lib/seo/metadata";
+
+export const metadata: Metadata = buildPageMetadata({
+  title: "Admin Console",
+  description: "DockMore administration console.",
+  path: "/admin",
+  noIndex: true,
+});
 
 async function AdminAuthBoundary({ children }: { children: ReactNode }) {
   const ctx = await requireAdminPageContext();
-  const entitlements = await getUserEntitlements(ctx.workspaceId);
 
   return (
-    <DashboardShell
+    <AdminShell
       user={{
         id: ctx.user.id,
         name: ctx.user.name,
         email: ctx.user.email,
         role: ctx.profile.role,
-        workspaceName: ctx.workspace.name,
-        planCode: entitlements.subscription.effectivePlanCode,
       }}
     >
       {children}
-    </DashboardShell>
+    </AdminShell>
   );
 }
 

@@ -1,10 +1,10 @@
 import { apiOk, handleApiError } from "@/lib/api/handler";
-import { requireAdminContext } from "@/lib/authorization/tenant";
+import { requireAdminPermission } from "@/lib/authorization/tenant";
 import { listAdminWorkspaces } from "@/modules/admin/admin.service";
 
 export async function GET(request: Request) {
   try {
-    await requireAdminContext(request);
+    await requireAdminPermission("user_management", request);
     const { searchParams } = new URL(request.url);
     const page = Number.parseInt(searchParams.get("page") ?? "1", 10);
     const pageSize = Number.parseInt(searchParams.get("pageSize") ?? "50", 10);

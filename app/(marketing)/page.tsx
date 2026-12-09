@@ -9,11 +9,22 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
+import { JsonLd } from "@/components/seo/json-ld";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { listDefaultPlans } from "@/config/plans";
+import { FEATURE_PAGES, PROVIDER_PAGES, SITE_CONFIG } from "@/config/site";
+import { buildPageMetadata } from "@/lib/seo/metadata";
+import { buildSoftwareApplicationJsonLd } from "@/lib/seo/structured-data";
+
+export const metadata: Metadata = buildPageMetadata({
+  title: SITE_CONFIG.defaultTitle,
+  description: SITE_CONFIG.defaultDescription,
+  path: "/",
+});
 
 const HIGHLIGHTS = [
   {
@@ -59,6 +70,7 @@ export default function MarketingHomePage() {
 
   return (
     <div>
+      <JsonLd data={buildSoftwareApplicationJsonLd()} />
       {/* Hero */}
       <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
         <div className="mx-auto max-w-3xl text-center">
@@ -207,6 +219,69 @@ export default function MarketingHomePage() {
               </CardContent>
             </Card>
           ))}
+        </div>
+      </section>
+
+      {/* Internal links to dedicated SEO feature & provider pages */}
+      <section className="border-t bg-muted/20 py-14">
+        <div className="mx-auto max-w-6xl space-y-10 px-4 sm:px-6">
+          <div className="grid gap-8 md:grid-cols-2">
+            <div className="space-y-3">
+              <h2 className="text-xl font-semibold">Core Platform Capabilities</h2>
+              <p className="text-sm text-muted-foreground">
+                Explore how DockMore handles multi-cloud browsing, search, and worker-backed
+                transfers.
+              </p>
+              <ul className="grid gap-2 text-sm sm:grid-cols-2">
+                {FEATURE_PAGES.map((feat) => (
+                  <li key={feat.slug}>
+                    <Link
+                      href={`/features/${feat.slug}`}
+                      className="text-foreground underline-offset-4 hover:underline"
+                    >
+                      {feat.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="space-y-3">
+              <h2 className="text-xl font-semibold">Supported Storage Integrations</h2>
+              <p className="text-sm text-muted-foreground">
+                Inspect supported operations, permissions, and provider limitations before
+                connecting.
+              </p>
+              <ul className="grid gap-2 text-sm sm:grid-cols-2">
+                {PROVIDER_PAGES.map((prov) => (
+                  <li key={prov.slug}>
+                    <Link
+                      href={`/integrations/${prov.slug}`}
+                      className="text-foreground underline-offset-4 hover:underline"
+                    >
+                      {prov.name}
+                    </Link>
+                  </li>
+                ))}
+                <li>
+                  <Link
+                    href="/compare"
+                    className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  >
+                    Workflow Comparisons &rarr;
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/blogs"
+                    className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  >
+                    Engineering &amp; BYOS Blog &rarr;
+                  </Link>
+                </li>
+              </ul>
+            </div>
+          </div>
         </div>
       </section>
     </div>

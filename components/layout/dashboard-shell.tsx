@@ -13,6 +13,7 @@ import {
   FolderOpen,
   HardDrive,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   Menu,
   Moon,
@@ -53,14 +54,16 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { apiFetch } from "@/lib/api/client";
 import { signOut } from "@/lib/auth/auth-client";
+import { isAdminRole } from "@/lib/authorization/admin-rbac";
 import { cn } from "@/lib/utils";
 import { formatRelativeDate, getProviderLabel } from "@/lib/utils/format";
+import type { UserRole } from "@/models/user-profile.model";
 
 export interface ShellUser {
   id: string;
   name: string;
   email: string;
-  role: "user" | "admin";
+  role: UserRole;
   workspaceName: string;
   planCode: string;
 }
@@ -99,6 +102,7 @@ const OPERATIONS_NAV = [
 const ACCOUNT_NAV = [
   { href: "/billing", label: "Billing & Plan", icon: CreditCard },
   { href: "/usage", label: "Usage & Quotas", icon: Activity },
+  { href: "/dashboard/support", label: "Support", icon: LifeBuoy },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -279,7 +283,7 @@ function SidebarContent({
                 );
               })}
 
-              {user.role === "admin" && (
+              {isAdminRole(user.role) && (
                 <Link
                   href="/admin"
                   onClick={onNavigate}

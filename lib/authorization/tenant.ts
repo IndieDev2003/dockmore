@@ -1,6 +1,11 @@
 import type mongoose from "mongoose";
 import { redirect } from "next/navigation";
 import { type AuthenticatedUser, getServerSession, requireSession } from "@/lib/auth/session";
+import {
+  type AdminCapability,
+  hasAdminPermission,
+  isAdminRole,
+} from "@/lib/authorization/admin-rbac";
 import { AuthorizationError } from "@/lib/errors";
 import type { UserProfileDocument } from "@/models/user-profile.model";
 import type { WorkspaceDocument } from "@/models/workspace.model";
@@ -39,8 +44,21 @@ export function assertActiveAccountAndWorkspace(
 }
 
 export function assertAdminRole(profile: Pick<UserProfileDocument, "role">): void {
-  if (profile.role !== "admin") {
+  if (!isAdminRole(profile.role)) {
     throw new AuthorizationError("Administrator privileges required", "ADMIN_REQUIRED");
+  }
+}
+
+export function assertAdminPermission(
+  profile: Pick<UserProfileDocument, "role">,
+  capability: AdminCapability,
+): void {
+  assertAdminRole(profile);
+  if (!hasAdminPermission(profile.role, capability)) {
+    throw new AuthorizationError(
+      `Role '${profile.role}' lacks permission for '${capability}'`,
+      "ADMIN_PERMISSION_DENIED",
+    );
   }
 }
 
@@ -81,10 +99,24 @@ export async function requireAdminContext(request?: Request): Promise<TenantCont
   return ctx;
 }
 
-export async function requireAdminPageContext(): Promise<TenantContext> {
+export async function requireAdminPermission(
+  capability: AdminCapability,
+  request?: Request,
+): Promise<TenantContext> {
+  const ctx = await requireTenantContext(request);
+  assertAdminPermission(ctx.profile, capability);
+  return ctx;
+}
+
+export async function requireAdminPageContext(
+  capability?: AdminCapability,
+): Promise<TenantContext> {
   const ctx = await requirePageTenantContext();
-  if (ctx.profile.role !== "admin") {
+  if (!isAdminRole(ctx.profile.role)) {
     redirect("/dashboard");
+  }
+  if (capability && !hasAdminPermission(ctx.profile.role, capability)) {
+    redirect("/admin");
   }
   return ctx;
 }
