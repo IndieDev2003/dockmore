@@ -1,14 +1,12 @@
-import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { verifyOAuthStatePayload } from "@/lib/auth/oauth-state";
 import { requireTenantContext } from "@/lib/authorization/tenant";
-import { decryptCredentials } from "@/lib/crypto/encryption";
 import { logger } from "@/lib/logger";
 import { createOrUpdateGoogleDriveConnection } from "@/modules/connections/connection.service";
 import { exchangeGoogleCodeForTokens } from "@/providers/google-drive/google-drive.adapter";
 
 const OAUTH_STATE_COOKIE = "dockmore_google_oauth_state";
-const OAUTH_STATE_MAX_AGE_MS = 10 * 60 * 1000;
 
 function redirectWithStatus(baseUrl: string, params: Record<string, string>) {
   const target = new URL("/connections", baseUrl);
@@ -46,33 +44,27 @@ export async function GET(request: Request) {
       return redirectWithStatus(appUrl, { oauthError: "missing_oauth_state" });
     }
 
-    const stored = decryptCredentials<{
-      state: string;
-      codeVerifier: string;
-      customName?: string;
-      workspaceId?: string;
-      issuedAt: number;
-    }>(rawCookie, `dockmore:oauth:google:${ctx.user.id}`);
+    const verified = verifyOAuthStatePayload({
+      providerKey: "google",
+      userId: ctx.user.id,
+      encryptedCookie: rawCookie,
+      returnedState,
+    });
 
-    const a = Buffer.from(stored.state, "utf8");
-    const b = Buffer.from(returnedState, "utf8");
-    const stateValid = a.length === b.length && crypto.timingSafeEqual(a, b);
-    const expired = Date.now() - stored.issuedAt > OAUTH_STATE_MAX_AGE_MS;
-
-    if (!stateValid || expired) {
+    if (!verified.valid) {
       return redirectWithStatus(appUrl, { oauthError: "invalid_or_expired_state" });
     }
 
     const credentials = await exchangeGoogleCodeForTokens({
       code,
-      codeVerifier: stored.codeVerifier,
+      codeVerifier: verified.codeVerifier,
     });
 
     const connection = await createOrUpdateGoogleDriveConnection({
       userId: ctx.user.id,
       workspaceId: ctx.workspaceId,
       credentials,
-      customName: stored.customName,
+      customName: verified.customName,
     });
 
     return redirectWithStatus(appUrl, { connected: connection.id });

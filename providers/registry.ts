@@ -1,14 +1,25 @@
 import { ValidationError } from "@/lib/errors";
 import type { ProviderType, S3Preset } from "@/lib/validation/schemas";
+import { BOX_CAPABILITIES, BoxAdapter, type BoxCredentials } from "@/providers/box/box.adapter";
 import type {
   ProviderCapabilities,
   StorageProviderAdapter,
 } from "@/providers/contracts/storage-provider";
 import {
+  DROPBOX_CAPABILITIES,
+  DropboxAdapter,
+  type DropboxCredentials,
+} from "@/providers/dropbox/dropbox.adapter";
+import {
   GOOGLE_DRIVE_CAPABILITIES,
   GoogleDriveAdapter,
   type GoogleDriveCredentials,
 } from "@/providers/google-drive/google-drive.adapter";
+import {
+  ONEDRIVE_CAPABILITIES,
+  OneDriveAdapter,
+  type OneDriveCredentials,
+} from "@/providers/onedrive/onedrive.adapter";
 import { S3_CAPABILITIES, type S3AdapterConfig, S3StorageAdapter } from "@/providers/s3/s3.adapter";
 
 export interface ProviderCatalogEntry {
@@ -21,11 +32,22 @@ export interface ProviderCatalogEntry {
   status: "available" | "coming_soon";
   capabilities: ProviderCapabilities;
   configured: boolean;
+  oauthAuthorizePath?: string;
+  requiredEnvVars?: string[];
 }
 
 export function getProviderCatalog(): ProviderCatalogEntry[] {
   const googleConfigured = Boolean(
     process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim(),
+  );
+  const dropboxConfigured = Boolean(
+    process.env.DROPBOX_CLIENT_ID?.trim() && process.env.DROPBOX_CLIENT_SECRET?.trim(),
+  );
+  const onedriveConfigured = Boolean(
+    process.env.MICROSOFT_CLIENT_ID?.trim() && process.env.MICROSOFT_CLIENT_SECRET?.trim(),
+  );
+  const boxConfigured = Boolean(
+    process.env.BOX_CLIENT_ID?.trim() && process.env.BOX_CLIENT_SECRET?.trim(),
   );
 
   return [
@@ -52,11 +74,44 @@ export function getProviderCatalog(): ProviderCatalogEntry[] {
       configured: true,
     },
     {
+      id: "backblaze_b2",
+      provider: "s3",
+      preset: "backblaze_b2",
+      name: "Backblaze B2",
+      description: "S3-compatible Backblaze B2 Cloud Storage buckets using application keys.",
+      authType: "credentials",
+      status: "available",
+      capabilities: S3_CAPABILITIES,
+      configured: true,
+    },
+    {
+      id: "wasabi",
+      provider: "s3",
+      preset: "wasabi",
+      name: "Wasabi",
+      description: "S3-compatible Wasabi hot cloud storage buckets using scoped IAM keys.",
+      authType: "credentials",
+      status: "available",
+      capabilities: S3_CAPABILITIES,
+      configured: true,
+    },
+    {
+      id: "digitalocean_spaces",
+      provider: "s3",
+      preset: "digitalocean_spaces",
+      name: "DigitalOcean Spaces",
+      description: "S3-compatible DigitalOcean Spaces object storage via Spaces access keys.",
+      authType: "credentials",
+      status: "available",
+      capabilities: S3_CAPABILITIES,
+      configured: true,
+    },
+    {
       id: "custom_s3",
       provider: "s3",
       preset: "custom_s3",
       name: "Custom S3-Compatible",
-      description: "Connect Backblaze B2, Wasabi, DigitalOcean Spaces, MinIO, or any S3 endpoint.",
+      description: "Connect MinIO, Ceph, Storj, or any SSRF-validated S3 HTTPS endpoint.",
       authType: "credentials",
       status: "available",
       capabilities: S3_CAPABILITIES,
@@ -71,46 +126,44 @@ export function getProviderCatalog(): ProviderCatalogEntry[] {
       status: "available",
       capabilities: GOOGLE_DRIVE_CAPABILITIES,
       configured: googleConfigured,
+      oauthAuthorizePath: "/api/v1/connections/google/authorize",
+      requiredEnvVars: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
     },
     {
       id: "dropbox",
       provider: "dropbox",
       name: "Dropbox",
-      description: "Planned integration using the Dropbox API.",
+      description: "Connect your Dropbox account securely via OAuth 2.0 + PKCE.",
       authType: "oauth",
-      status: "coming_soon",
-      capabilities: {
-        supportsFolders: true,
-        supportsMultipartUpload: false,
-        supportsResumableUpload: true,
-        supportsNativeCopy: true,
-        supportsMove: true,
-        supportsSearch: true,
-        supportsWebhooks: true,
-        supportsSharing: true,
-        supportsQuota: true,
-      },
-      configured: false,
+      status: "available",
+      capabilities: DROPBOX_CAPABILITIES,
+      configured: dropboxConfigured,
+      oauthAuthorizePath: "/api/v1/connections/oauth/dropbox/authorize",
+      requiredEnvVars: ["DROPBOX_CLIENT_ID", "DROPBOX_CLIENT_SECRET"],
     },
     {
       id: "onedrive",
       provider: "onedrive",
       name: "Microsoft OneDrive",
-      description: "Planned integration using Microsoft Graph.",
+      description: "Connect Microsoft OneDrive via Microsoft Graph OAuth 2.0 + PKCE.",
       authType: "oauth",
-      status: "coming_soon",
-      capabilities: {
-        supportsFolders: true,
-        supportsMultipartUpload: false,
-        supportsResumableUpload: true,
-        supportsNativeCopy: true,
-        supportsMove: true,
-        supportsSearch: true,
-        supportsWebhooks: true,
-        supportsSharing: true,
-        supportsQuota: true,
-      },
-      configured: false,
+      status: "available",
+      capabilities: ONEDRIVE_CAPABILITIES,
+      configured: onedriveConfigured,
+      oauthAuthorizePath: "/api/v1/connections/oauth/onedrive/authorize",
+      requiredEnvVars: ["MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"],
+    },
+    {
+      id: "box",
+      provider: "box",
+      name: "Box",
+      description: "Connect your Box account securely via Box OAuth 2.0 + PKCE.",
+      authType: "oauth",
+      status: "available",
+      capabilities: BOX_CAPABILITIES,
+      configured: boxConfigured,
+      oauthAuthorizePath: "/api/v1/connections/oauth/box/authorize",
+      requiredEnvVars: ["BOX_CLIENT_ID", "BOX_CLIENT_SECRET"],
     },
   ];
 }
@@ -121,6 +174,12 @@ export function getDefaultCapabilities(provider: ProviderType): ProviderCapabili
       return { ...S3_CAPABILITIES };
     case "google_drive":
       return { ...GOOGLE_DRIVE_CAPABILITIES };
+    case "dropbox":
+      return { ...DROPBOX_CAPABILITIES };
+    case "onedrive":
+      return { ...ONEDRIVE_CAPABILITIES };
+    case "box":
+      return { ...BOX_CAPABILITIES };
     default:
       throw new ValidationError(
         `Provider "${provider}" is not yet supported`,
@@ -134,8 +193,11 @@ export function createProviderAdapter(params: {
   provider: ProviderType;
   credentials: Record<string, unknown>;
   providerConfig: Record<string, unknown>;
+  onTokensRefreshed?: (updated: Record<string, unknown>) => Promise<void> | void;
   onGoogleTokensRefreshed?: (updated: GoogleDriveCredentials) => Promise<void> | void;
 }): StorageProviderAdapter {
+  const onTokensRefreshed = params.onTokensRefreshed;
+
   switch (params.provider) {
     case "s3": {
       const config: S3AdapterConfig = {
@@ -160,7 +222,63 @@ export function createProviderAdapter(params: {
         email: params.credentials.email as string | undefined,
       };
       return new GoogleDriveAdapter(creds, {
-        onTokensRefreshed: params.onGoogleTokensRefreshed,
+        onTokensRefreshed: (updated) => {
+          if (onTokensRefreshed) {
+            return onTokensRefreshed(updated as unknown as Record<string, unknown>);
+          }
+          return params.onGoogleTokensRefreshed?.(updated);
+        },
+      });
+    }
+
+    case "dropbox": {
+      const creds: DropboxCredentials = {
+        accessToken: params.credentials.accessToken as string | undefined,
+        refreshToken: String(params.credentials.refreshToken ?? ""),
+        expiryDate: params.credentials.expiryDate as number | undefined,
+        scope: params.credentials.scope as string | undefined,
+        tokenType: params.credentials.tokenType as string | undefined,
+        email: params.credentials.email as string | undefined,
+        accountId: params.credentials.accountId as string | undefined,
+      };
+      return new DropboxAdapter(creds, {
+        onTokensRefreshed: onTokensRefreshed
+          ? (updated) => onTokensRefreshed(updated as unknown as Record<string, unknown>)
+          : undefined,
+      });
+    }
+
+    case "onedrive": {
+      const creds: OneDriveCredentials = {
+        accessToken: params.credentials.accessToken as string | undefined,
+        refreshToken: String(params.credentials.refreshToken ?? ""),
+        expiryDate: params.credentials.expiryDate as number | undefined,
+        scope: params.credentials.scope as string | undefined,
+        tokenType: params.credentials.tokenType as string | undefined,
+        email: params.credentials.email as string | undefined,
+        accountId: params.credentials.accountId as string | undefined,
+      };
+      return new OneDriveAdapter(creds, {
+        onTokensRefreshed: onTokensRefreshed
+          ? (updated) => onTokensRefreshed(updated as unknown as Record<string, unknown>)
+          : undefined,
+      });
+    }
+
+    case "box": {
+      const creds: BoxCredentials = {
+        accessToken: params.credentials.accessToken as string | undefined,
+        refreshToken: String(params.credentials.refreshToken ?? ""),
+        expiryDate: params.credentials.expiryDate as number | undefined,
+        scope: params.credentials.scope as string | undefined,
+        tokenType: params.credentials.tokenType as string | undefined,
+        email: params.credentials.email as string | undefined,
+        accountId: params.credentials.accountId as string | undefined,
+      };
+      return new BoxAdapter(creds, {
+        onTokensRefreshed: onTokensRefreshed
+          ? (updated) => onTokensRefreshed(updated as unknown as Record<string, unknown>)
+          : undefined,
       });
     }
 

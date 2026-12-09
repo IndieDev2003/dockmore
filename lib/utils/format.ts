@@ -58,11 +58,15 @@ export function getProviderLabel(provider: string, preset?: string): string {
   if (provider === "s3") {
     if (preset === "cloudflare_r2") return "Cloudflare R2";
     if (preset === "aws_s3") return "Amazon S3";
+    if (preset === "backblaze_b2") return "Backblaze B2";
+    if (preset === "wasabi") return "Wasabi";
+    if (preset === "digitalocean_spaces") return "DigitalOcean Spaces";
     return "S3-Compatible";
   }
   if (provider === "google_drive") return "Google Drive";
   if (provider === "dropbox") return "Dropbox";
-  if (provider === "onedrive") return "OneDrive";
+  if (provider === "onedrive") return "Microsoft OneDrive";
+  if (provider === "box") return "Box";
   return provider;
 }
 

@@ -1,9 +1,16 @@
 import { z } from "zod";
 
-export const PROVIDER_TYPES = ["s3", "google_drive", "dropbox", "onedrive"] as const;
+export const PROVIDER_TYPES = ["s3", "google_drive", "dropbox", "onedrive", "box"] as const;
 export type ProviderType = (typeof PROVIDER_TYPES)[number];
 
-export const S3_PRESETS = ["aws_s3", "cloudflare_r2", "custom_s3"] as const;
+export const S3_PRESETS = [
+  "aws_s3",
+  "cloudflare_r2",
+  "backblaze_b2",
+  "wasabi",
+  "digitalocean_spaces",
+  "custom_s3",
+] as const;
 export type S3Preset = (typeof S3_PRESETS)[number];
 
 export const providerTypeSchema = z.enum(PROVIDER_TYPES);

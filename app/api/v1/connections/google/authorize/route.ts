@@ -1,12 +1,8 @@
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { handleApiError } from "@/lib/api/handler";
+import { createOAuthStatePayload, OAUTH_STATE_MAX_AGE_SECONDS } from "@/lib/auth/oauth-state";
 import { requireTenantContext } from "@/lib/authorization/tenant";
-import { encryptCredentials } from "@/lib/crypto/encryption";
-import {
-  buildGoogleAuthorizeUrl,
-  generatePkcePair,
-} from "@/providers/google-drive/google-drive.adapter";
+import { buildGoogleAuthorizeUrl } from "@/providers/google-drive/google-drive.adapter";
 
 const OAUTH_STATE_COOKIE = "dockmore_google_oauth_state";
 
@@ -16,29 +12,22 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const customName = url.searchParams.get("name")?.trim() || undefined;
 
-    const state = crypto.randomBytes(24).toString("base64url");
-    const { codeVerifier, codeChallenge } = generatePkcePair();
+    const { codeChallenge, state, encryptedCookie } = createOAuthStatePayload({
+      providerKey: "google",
+      userId: ctx.user.id,
+      workspaceId: ctx.workspaceIdStr,
+      customName,
+    });
 
     const authorizeUrl = buildGoogleAuthorizeUrl({ state, codeChallenge });
 
-    const encryptedStatePayload = encryptCredentials(
-      {
-        state,
-        codeVerifier,
-        customName,
-        workspaceId: ctx.workspaceIdStr,
-        issuedAt: Date.now(),
-      },
-      `dockmore:oauth:google:${ctx.user.id}`,
-    );
-
     const response = NextResponse.redirect(authorizeUrl);
-    response.cookies.set(OAUTH_STATE_COOKIE, encryptedStatePayload, {
+    response.cookies.set(OAUTH_STATE_COOKIE, encryptedCookie, {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",
       path: "/api/v1/connections/google/callback",
-      maxAge: 10 * 60,
+      maxAge: OAUTH_STATE_MAX_AGE_SECONDS,
     });
 
     return response;

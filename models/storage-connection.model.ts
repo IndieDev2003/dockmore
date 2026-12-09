@@ -1,5 +1,5 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
-import type { ProviderType } from "@/lib/validation/schemas";
+import { PROVIDER_TYPES, type ProviderType } from "@/lib/validation/schemas";
 
 export type ConnectionStatus =
   | "active"
@@ -55,7 +55,7 @@ const StorageConnectionSchema = new Schema<StorageConnectionDocument>(
     provider: {
       type: String,
       required: true,
-      enum: ["s3", "google_drive", "dropbox", "onedrive"],
+      enum: [...PROVIDER_TYPES],
     },
     name: { type: String, required: true, trim: true, maxlength: 100 },
     status: {

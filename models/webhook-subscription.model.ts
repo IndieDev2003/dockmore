@@ -1,5 +1,5 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
-import type { ProviderType } from "@/lib/validation/schemas";
+import { PROVIDER_TYPES, type ProviderType } from "@/lib/validation/schemas";
 
 export interface WebhookSubscriptionAttrs {
   userId: string;
@@ -36,7 +36,7 @@ const WebhookSubscriptionSchema = new Schema<WebhookSubscriptionDocument>(
     provider: {
       type: String,
       required: true,
-      enum: ["s3", "google_drive", "dropbox", "onedrive"],
+      enum: [...PROVIDER_TYPES],
     },
     channelId: { type: String, required: true, unique: true },
     resourceId: { type: String, required: true },

@@ -4,7 +4,8 @@ import { connectDB } from "@/lib/db/mongoose";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { validateExternalS3Endpoint } from "@/lib/security/ssrf";
-import type { ProviderType } from "@/lib/validation/schemas";
+import { getProviderLabel } from "@/lib/utils/format";
+import type { ProviderType, S3Preset } from "@/lib/validation/schemas";
 import { FileCacheModel } from "@/models/file-cache.model";
 import {
   type ConnectionAuthType,
@@ -17,10 +18,12 @@ import { TransferJobModel } from "@/models/transfer-job.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { checkUsageLimit } from "@/modules/entitlements/entitlement.service";
 import { createNotification } from "@/modules/notifications/notification.service";
+import { revokeBoxToken } from "@/providers/box/box.adapter";
 import type {
   ConnectionTestResult,
   StorageProviderAdapter,
 } from "@/providers/contracts/storage-provider";
+import { revokeDropboxToken } from "@/providers/dropbox/dropbox.adapter";
 import {
   type GoogleDriveCredentials,
   revokeGoogleRefreshToken,
@@ -169,9 +172,10 @@ export async function resolveOwnedConnectionAdapter(
     provider: connection.provider,
     credentials,
     providerConfig: connection.providerConfig ?? {},
-    onGoogleTokensRefreshed: async (updated: GoogleDriveCredentials) => {
+    onTokensRefreshed: async (updated: Record<string, unknown>) => {
       try {
-        const reEncrypted = encryptCredentials(updated as unknown as Record<string, unknown>, aad);
+        const merged = { ...credentials, ...updated };
+        const reEncrypted = encryptCredentials(merged, aad);
         await StorageConnectionModel.updateOne(
           { _id: connection._id, workspaceId },
           {
@@ -184,7 +188,8 @@ export async function resolveOwnedConnectionAdapter(
           },
         );
       } catch (error) {
-        logger.error("Failed to persist refreshed Google OAuth tokens", {
+        logger.error("Failed to persist refreshed OAuth tokens", {
+          provider: connection.provider,
           connectionId: connection._id.toString(),
           error,
         });
@@ -206,7 +211,7 @@ export async function createS3Connection(params: {
     accessKeyId: string;
     secretAccessKey: string;
     forcePathStyle?: boolean;
-    preset?: "aws_s3" | "cloudflare_r2" | "custom_s3";
+    preset?: S3Preset;
   };
 }): Promise<{ connection: PublicStorageConnection; testResult: ConnectionTestResult }> {
   await connectDB();
@@ -286,28 +291,55 @@ export async function createS3Connection(params: {
   };
 }
 
-export async function createOrUpdateGoogleDriveConnection(params: {
+export type OAuthStorageProvider = "google_drive" | "dropbox" | "onedrive" | "box";
+
+export interface OAuthConnectionCredentials {
+  accessToken?: string;
+  refreshToken: string;
+  expiryDate?: number;
+  scope?: string;
+  tokenType?: string;
+  email?: string;
+  accountId?: string;
+  [key: string]: unknown;
+}
+
+export async function createOrUpdateOAuthConnection(params: {
   userId: string;
   workspaceId: mongoose.Types.ObjectId;
-  credentials: GoogleDriveCredentials;
+  provider: OAuthStorageProvider;
+  credentials: OAuthConnectionCredentials;
   customName?: string;
 }): Promise<PublicStorageConnection> {
   await connectDB();
 
-  const accountEmail = params.credentials.email ?? "Google Drive";
-  const displayName = params.customName?.trim() || `Google Drive (${accountEmail})`;
+  const providerLabel = getProviderLabel(params.provider);
+  const accountIdentifier =
+    params.credentials.email || params.credentials.accountId || providerLabel;
+  const displayName = params.customName?.trim() || `${providerLabel} (${accountIdentifier})`;
+
+  const lookupConditions: Array<Record<string, unknown>> = [];
+  if (params.credentials.email) {
+    lookupConditions.push({ "providerConfig.email": params.credentials.email });
+  }
+  if (params.credentials.accountId) {
+    lookupConditions.push({ "providerConfig.accountId": params.credentials.accountId });
+  }
+  if (lookupConditions.length === 0) {
+    lookupConditions.push({ "providerConfig.email": accountIdentifier });
+  }
 
   const existing = await StorageConnectionModel.findOne({
     workspaceId: params.workspaceId,
-    provider: "google_drive",
-    "providerConfig.email": accountEmail,
+    provider: params.provider,
     status: { $ne: "disconnected" },
+    $or: lookupConditions,
   });
 
   if (existing) {
     const aad = buildConnectionAad(params.workspaceId.toString(), existing._id.toString());
     existing.credentialsEncrypted = encryptCredentials(
-      params.credentials as unknown as Record<string, unknown>,
+      params.credentials as Record<string, unknown>,
       aad,
     );
     existing.credentialKeyVersion = process.env.CREDENTIAL_KEY_VERSION || "v1";
@@ -316,7 +348,8 @@ export async function createOrUpdateGoogleDriveConnection(params: {
     existing.lastError = undefined;
     existing.providerConfig = {
       ...(existing.providerConfig ?? {}),
-      email: accountEmail,
+      email: params.credentials.email ?? accountIdentifier,
+      accountId: params.credentials.accountId,
       scope: params.credentials.scope,
     };
     await existing.save();
@@ -330,19 +363,19 @@ export async function createOrUpdateGoogleDriveConnection(params: {
       resourceId: existing._id.toString(),
       resourceName: existing.name,
       status: "success",
-      details: { provider: "google_drive" },
+      details: { provider: params.provider },
     });
 
     return serializeConnection(existing);
   }
 
-  // Enforce plan connection limit before adding a new Google Drive connection
+  // Enforce plan connection limit before adding a new OAuth storage connection
   await checkUsageLimit(params.workspaceId, "connections", 1, params.userId);
 
   const newId = new mongoose.Types.ObjectId();
   const aad = buildConnectionAad(params.workspaceId.toString(), newId.toString());
   const credentialsEncrypted = encryptCredentials(
-    params.credentials as unknown as Record<string, unknown>,
+    params.credentials as Record<string, unknown>,
     aad,
   );
 
@@ -350,17 +383,18 @@ export async function createOrUpdateGoogleDriveConnection(params: {
     _id: newId,
     userId: params.userId,
     workspaceId: params.workspaceId,
-    provider: "google_drive",
+    provider: params.provider,
     name: displayName,
     status: "active",
     authType: "oauth",
     credentialsEncrypted,
     credentialKeyVersion: process.env.CREDENTIAL_KEY_VERSION || "v1",
     providerConfig: {
-      email: accountEmail,
+      email: params.credentials.email ?? accountIdentifier,
+      accountId: params.credentials.accountId,
       scope: params.credentials.scope,
     },
-    capabilities: getDefaultCapabilities("google_drive"),
+    capabilities: getDefaultCapabilities(params.provider),
     lastVerifiedAt: new Date(),
   });
 
@@ -374,20 +408,35 @@ export async function createOrUpdateGoogleDriveConnection(params: {
       resourceId: created._id.toString(),
       resourceName: created.name,
       status: "success",
-      details: { provider: "google_drive" },
+      details: { provider: params.provider },
     }),
     createNotification({
       ownerId: params.userId,
       workspaceId: params.workspaceId,
       type: "connection_created",
       title: `Connected ${created.name}`,
-      message: "Google Drive authorized via OAuth 2.0.",
+      message: `${providerLabel} authorized via OAuth 2.0.`,
       severity: "success",
       actionUrl: `/explorer?connectionId=${encodeURIComponent(created._id.toString())}`,
     }),
   ]);
 
   return serializeConnection(created);
+}
+
+export async function createOrUpdateGoogleDriveConnection(params: {
+  userId: string;
+  workspaceId: mongoose.Types.ObjectId;
+  credentials: GoogleDriveCredentials;
+  customName?: string;
+}): Promise<PublicStorageConnection> {
+  return createOrUpdateOAuthConnection({
+    userId: params.userId,
+    workspaceId: params.workspaceId,
+    provider: "google_drive",
+    credentials: params.credentials as unknown as OAuthConnectionCredentials,
+    customName: params.customName,
+  });
 }
 
 export async function updateUserConnection(params: {
@@ -402,7 +451,7 @@ export async function updateUserConnection(params: {
     accessKeyId?: string;
     secretAccessKey?: string;
     forcePathStyle?: boolean;
-    preset?: "aws_s3" | "cloudflare_r2" | "custom_s3";
+    preset?: S3Preset;
   };
 }): Promise<PublicStorageConnection> {
   await connectDB();
@@ -571,18 +620,25 @@ export async function disconnectUserConnection(
     },
   );
 
-  // Revoke OAuth refresh token where supported (best effort)
-  if (connection.provider === "google_drive" && connection.credentialsEncrypted) {
+  // Revoke OAuth token where the provider exposes a token revocation endpoint (best effort)
+  if (connection.authType === "oauth" && connection.credentialsEncrypted) {
     try {
       const creds = decryptConnectionPayload(
         connection.credentialsEncrypted,
         workspaceId.toString(),
         connection.userId,
         connection._id.toString(),
-      ) as unknown as GoogleDriveCredentials;
-      if (creds.refreshToken) {
+      ) as { refreshToken?: string; accessToken?: string };
+
+      if (connection.provider === "google_drive" && creds.refreshToken) {
         await revokeGoogleRefreshToken(creds.refreshToken);
+      } else if (connection.provider === "dropbox" && creds.accessToken) {
+        await revokeDropboxToken(creds.accessToken);
+      } else if (connection.provider === "box" && (creds.refreshToken || creds.accessToken)) {
+        await revokeBoxToken(creds.refreshToken || creds.accessToken || "");
       }
+      // Microsoft OneDrive (Microsoft identity platform) does not expose a single-token revoke API;
+      // deleting DockMore's encrypted credential record ends access from DockMore immediately.
     } catch {
       // Ignore decryption/revocation issues during disconnect
     }

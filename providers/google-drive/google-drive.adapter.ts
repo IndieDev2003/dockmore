@@ -1,7 +1,7 @@
-import crypto from "node:crypto";
 import { Readable } from "node:stream";
 import { drive, type drive_v3 } from "@googleapis/drive";
 import { OAuth2Client } from "google-auth-library";
+import { generatePkcePair } from "@/lib/auth/oauth-state";
 import { NotFoundError, ProviderError, ValidationError } from "@/lib/errors";
 import type {
   ChangesPageResult,
@@ -54,10 +54,11 @@ export interface GoogleOAuthConfig {
   redirectUri: string;
 }
 
-export function getGoogleOAuthConfig(): GoogleOAuthConfig {
+export function getGoogleOAuthConfig(redirectUriOverride?: string): GoogleOAuthConfig {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
   const redirectUri =
+    redirectUriOverride?.trim() ||
     process.env.GOOGLE_REDIRECT_URI?.trim() ||
     `${process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"}/api/v1/connections/google/callback`;
 
@@ -72,14 +73,14 @@ export function getGoogleOAuthConfig(): GoogleOAuthConfig {
   return { clientId, clientSecret, redirectUri };
 }
 
-export function generatePkcePair(): { codeVerifier: string; codeChallenge: string } {
-  const codeVerifier = crypto.randomBytes(32).toString("base64url");
-  const codeChallenge = crypto.createHash("sha256").update(codeVerifier).digest("base64url");
-  return { codeVerifier, codeChallenge };
-}
+export { generatePkcePair };
 
-export function buildGoogleAuthorizeUrl(params: { state: string; codeChallenge: string }): string {
-  const { clientId, clientSecret, redirectUri } = getGoogleOAuthConfig();
+export function buildGoogleAuthorizeUrl(params: {
+  state: string;
+  codeChallenge: string;
+  redirectUri?: string;
+}): string {
+  const { clientId, clientSecret, redirectUri } = getGoogleOAuthConfig(params.redirectUri);
   const oauth2 = new OAuth2Client(clientId, clientSecret, redirectUri);
   return oauth2.generateAuthUrl({
     access_type: "offline",
@@ -96,8 +97,9 @@ export function buildGoogleAuthorizeUrl(params: { state: string; codeChallenge: 
 export async function exchangeGoogleCodeForTokens(params: {
   code: string;
   codeVerifier: string;
+  redirectUri?: string;
 }): Promise<GoogleDriveCredentials> {
-  const { clientId, clientSecret, redirectUri } = getGoogleOAuthConfig();
+  const { clientId, clientSecret, redirectUri } = getGoogleOAuthConfig(params.redirectUri);
   const oauth2 = new OAuth2Client(clientId, clientSecret, redirectUri);
 
   try {

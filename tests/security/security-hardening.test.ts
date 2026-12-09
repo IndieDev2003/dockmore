@@ -19,8 +19,11 @@ import {
 import { buildConnectionAad } from "@/modules/connections/connection.service";
 import { resolveEffectivePlanCode } from "@/modules/entitlements/entitlement.service";
 import { executeTransferWithAdapters } from "@/modules/transfers/transfer.service";
+import { BoxAdapter } from "@/providers/box/box.adapter";
 import type { StorageProviderAdapter } from "@/providers/contracts/storage-provider";
+import { DropboxAdapter } from "@/providers/dropbox/dropbox.adapter";
 import { generatePkcePair } from "@/providers/google-drive/google-drive.adapter";
+import { OneDriveAdapter } from "@/providers/onedrive/onedrive.adapter";
 
 describe("Security Hardening Verification Suite", () => {
   const originalEnv = { ...process.env };
@@ -282,5 +285,42 @@ describe("Security Hardening Verification Suite", () => {
         noIndex: false,
       }).robots,
     ).toEqual({ index: false, follow: false });
+  });
+
+  it("11. keeps Dropbox, OneDrive, and Box OAuth uploads server-side without token exposure", async () => {
+    const dbx = new DropboxAdapter({
+      accessToken: "secret-dbx-token",
+      refreshToken: "secret-dbx-refresh",
+      expiryDate: Date.now() + 3600_000,
+    });
+    const od = new OneDriveAdapter({
+      accessToken: "secret-od-token",
+      refreshToken: "secret-od-refresh",
+      expiryDate: Date.now() + 3600_000,
+    });
+    const box = new BoxAdapter({
+      accessToken: "secret-box-token",
+      refreshToken: "secret-box-refresh",
+      expiryDate: Date.now() + 3600_000,
+    });
+
+    for (const adapter of [dbx, od, box]) {
+      const init = await adapter.initUpload({
+        fileName: "test.txt",
+        mimeType: "text/plain",
+        size: 12,
+      });
+      expect(init.strategy).toBe("server");
+      expect(init.uploadUrl).toBeUndefined();
+      expect(JSON.stringify(init)).not.toContain("secret-");
+    }
+
+    await expect(
+      validateExternalS3Endpoint("http://169.254.169.254/latest", {
+        allowPrivateEndpoints: false,
+        requireHttps: true,
+        resolveDns: false,
+      }),
+    ).rejects.toThrow();
   });
 });

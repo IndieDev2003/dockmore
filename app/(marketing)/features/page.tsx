@@ -48,20 +48,20 @@ const PROVIDER_MATRIX = [
     sync: "Paginated reconciliation",
   },
   {
-    name: "Google Drive",
+    name: "Backblaze B2, Wasabi & DO Spaces",
+    status: "Available",
+    auth: "S3-Compatible Access Keys",
+    directUpload: "Yes (Presigned + Multipart)",
+    quota: "Unavailable (not exposed by S3 API)",
+    sync: "Paginated reconciliation",
+  },
+  {
+    name: "Google Drive, Dropbox, OneDrive & Box",
     status: "Available",
     auth: "OAuth 2.0 + PKCE",
     directUpload: "Server-streamed (tokens never exposed)",
-    quota: "Available (live Drive storageQuota)",
-    sync: "Incremental Changes API + Page Tokens",
-  },
-  {
-    name: "Dropbox & OneDrive",
-    status: "Planned",
-    auth: "OAuth 2.0",
-    directUpload: "Planned",
-    quota: "Planned",
-    sync: "Planned",
+    quota: "Available (live provider quota APIs)",
+    sync: "Incremental cursor / delta / events sync",
   },
 ];
 

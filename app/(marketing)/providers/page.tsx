@@ -10,17 +10,15 @@ import { buildPageMetadata } from "@/lib/seo/metadata";
 export const metadata: Metadata = buildPageMetadata({
   title: "Supported Storage Providers",
   description:
-    "Overview of currently supported BYOS cloud storage providers (Cloudflare R2, Amazon S3, Custom S3, Google Drive) and planned future integrations.",
+    "Overview of supported BYOS cloud storage providers (Cloudflare R2, Amazon S3, Backblaze B2, Wasabi, DigitalOcean Spaces, Custom S3, Google Drive, Dropbox, OneDrive, Box) and planned integrations.",
   path: "/providers",
 });
 
 const PLANNED_PROVIDERS = [
-  { name: "Backblaze B2", note: "Planned future integration" },
-  { name: "Wasabi", note: "Planned future integration" },
-  { name: "DigitalOcean Spaces", note: "Planned future integration" },
-  { name: "Dropbox", note: "Planned future integration" },
-  { name: "Microsoft OneDrive", note: "Planned future integration" },
-  { name: "Box", note: "Planned future integration" },
+  { name: "Google Cloud Storage (Native JSON API)", note: "Planned future integration" },
+  { name: "Azure Blob Storage", note: "Planned future integration" },
+  { name: "pCloud", note: "Planned future integration" },
+  { name: "Nextcloud / WebDAV", note: "Planned future integration" },
 ];
 
 export default function ProvidersPage() {

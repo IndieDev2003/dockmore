@@ -48,6 +48,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiFetch } from "@/lib/api/client";
 import { formatRelativeDate, getProviderLabel } from "@/lib/utils/format";
+import type { S3Preset } from "@/lib/validation/schemas";
 
 interface ConnectionItem {
   id: string;
@@ -60,7 +61,7 @@ interface ConnectionItem {
     region?: string;
     bucket?: string;
     forcePathStyle?: boolean;
-    preset?: "aws_s3" | "cloudflare_r2" | "custom_s3";
+    preset?: S3Preset;
     email?: string;
     scope?: string;
   };
@@ -74,12 +75,14 @@ interface ConnectionItem {
 interface ProviderCatalogItem {
   id: string;
   provider: string;
-  preset?: "aws_s3" | "cloudflare_r2" | "custom_s3";
+  preset?: S3Preset;
   name: string;
   description: string;
   authType: "credentials" | "oauth";
   status: "available" | "coming_soon";
   configured: boolean;
+  oauthAuthorizePath?: string;
+  requiredEnvVars?: string[];
 }
 
 interface S3FormValues {
@@ -93,7 +96,7 @@ interface S3FormValues {
 }
 
 const PRESET_DEFAULTS: Record<
-  "cloudflare_r2" | "aws_s3" | "custom_s3",
+  S3Preset,
   { endpointPlaceholder: string; regionDefault: string; forcePathStyle: boolean }
 > = {
   cloudflare_r2: {
@@ -106,8 +109,23 @@ const PRESET_DEFAULTS: Record<
     regionDefault: "us-east-1",
     forcePathStyle: false,
   },
-  custom_s3: {
+  backblaze_b2: {
     endpointPlaceholder: "https://s3.us-west-004.backblazeb2.com",
+    regionDefault: "us-west-004",
+    forcePathStyle: false,
+  },
+  wasabi: {
+    endpointPlaceholder: "https://s3.us-east-1.wasabisys.com",
+    regionDefault: "us-east-1",
+    forcePathStyle: false,
+  },
+  digitalocean_spaces: {
+    endpointPlaceholder: "https://nyc3.digitaloceanspaces.com",
+    regionDefault: "nyc3",
+    forcePathStyle: false,
+  },
+  custom_s3: {
+    endpointPlaceholder: "https://s3.example.com",
     regionDefault: "us-east-1",
     forcePathStyle: true,
   },
@@ -118,9 +136,7 @@ export function ConnectionsView() {
   const searchParams = useSearchParams();
 
   const [s3DialogOpen, setS3DialogOpen] = useState(false);
-  const [s3Preset, setS3Preset] = useState<"cloudflare_r2" | "aws_s3" | "custom_s3">(
-    "cloudflare_r2",
-  );
+  const [s3Preset, setS3Preset] = useState<S3Preset>("cloudflare_r2");
   const [renameTarget, setRenameTarget] = useState<ConnectionItem | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [disconnectTarget, setDisconnectTarget] = useState<ConnectionItem | null>(null);
@@ -129,10 +145,10 @@ export function ConnectionsView() {
     const connected = searchParams.get("connected");
     const oauthError = searchParams.get("oauthError");
     if (connected) {
-      toast.success("Google Drive account connected successfully.");
+      toast.success("Cloud storage account connected successfully.");
       void queryClient.invalidateQueries({ queryKey: ["connections"] });
     } else if (oauthError) {
-      toast.error(`Google Drive connection failed (${oauthError}).`);
+      toast.error(`OAuth storage connection failed (${oauthError}).`);
     }
   }, [searchParams, queryClient]);
 
@@ -256,7 +272,7 @@ export function ConnectionsView() {
     },
   });
 
-  function openS3Modal(preset: "cloudflare_r2" | "aws_s3" | "custom_s3") {
+  function openS3Modal(preset: S3Preset) {
     const defaults = PRESET_DEFAULTS[preset];
     setS3Preset(preset);
     s3Form.reset({
@@ -496,16 +512,16 @@ export function ConnectionsView() {
                     <Plus className="size-4" />
                     Connect {p.name}
                   </Button>
-                ) : p.provider === "google_drive" ? (
-                  p.configured ? (
+                ) : p.authType === "oauth" ? (
+                  p.configured && p.oauthAuthorizePath ? (
                     <Button
                       variant="outline"
                       size="sm"
                       className="w-full"
-                      render={<a href="/api/v1/connections/google/authorize" />}
+                      render={<a href={p.oauthAuthorizePath} />}
                     >
                       <ExternalLink className="size-4" />
-                      Connect with Google OAuth
+                      Connect {p.name}
                     </Button>
                   ) : (
                     <div className="space-y-2">
@@ -513,8 +529,14 @@ export function ConnectionsView() {
                         OAuth Not Configured
                       </Button>
                       <p className="text-[11px] text-muted-foreground">
-                        Set <code>GOOGLE_CLIENT_ID</code> &amp; <code>GOOGLE_CLIENT_SECRET</code> in
-                        server environment to enable Google Drive OAuth.
+                        Set{" "}
+                        {(p.requiredEnvVars ?? []).map((envKey, index) => (
+                          <span key={envKey}>
+                            {index > 0 ? " & " : null}
+                            <code>{envKey}</code>
+                          </span>
+                        ))}{" "}
+                        in server environment to enable {p.name} OAuth.
                       </p>
                     </div>
                   )

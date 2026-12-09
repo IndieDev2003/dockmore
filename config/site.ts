@@ -62,13 +62,14 @@ export const SITE_CONFIG = {
   appUrl: process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000",
   defaultTitle: "DockMore — Bring Your Own Storage (BYOS) Cloud Management",
   defaultDescription:
-    "Connect, browse, search, organize, and transfer files across Cloudflare R2, Amazon S3, S3-compatible buckets, and Google Drive from one secure workspace.",
+    "Connect, browse, search, organize, and transfer files across Cloudflare R2, Amazon S3, Backblaze B2, Wasabi, DigitalOcean Spaces, S3-compatible buckets, Google Drive, Dropbox, OneDrive, and Box from one secure workspace.",
 } as const;
 
 export const DOCKMORE_VERIFIED_FACTS = [
   "DockMore is a Bring Your Own Storage (BYOS) SaaS platform; it does not provide, bundle, or resell external cloud storage capacity.",
-  "Supported storage providers in the current release: Cloudflare R2, Amazon S3, Custom S3-compatible storage (with SSRF protection), and Google Drive.",
-  "Planned future providers (not yet released): Backblaze B2, Wasabi, DigitalOcean Spaces, Dropbox, Microsoft OneDrive, and Box.",
+  "Supported S3-compatible providers: Cloudflare R2, Amazon S3, Backblaze B2, Wasabi, DigitalOcean Spaces, and Custom S3-compatible endpoints (with SSRF protection).",
+  "Supported OAuth 2.0 cloud drives: Google Drive, Dropbox, Microsoft OneDrive, and Box.",
+  "Planned next-wave providers (not yet released): Google Cloud Storage native API, Azure Blob Storage, pCloud, and Nextcloud / WebDAV.",
   "Provider credentials and OAuth tokens are encrypted server-side using AES-256-GCM envelope encryption and are never exposed to the browser.",
   "DockMore uses a separate BullMQ + Redis worker process for cross-provider transfers, metadata indexing, sync, cleanup, and billing reconciliation.",
   "Move operations copy to the destination, verify destination metadata (size/checksum where supported), and only then delete the source file.",
@@ -427,6 +428,278 @@ export const PROVIDER_PAGES: ProviderLandingSpec[] = [
       "Your storage vendor bills directly for capacity, requests, and bandwidth.",
     ],
   },
+  {
+    slug: "backblaze-b2",
+    name: "Backblaze B2",
+    headline: "Connect Backblaze B2 Cloud Storage via S3-compatible application keys",
+    description:
+      "Browse Backblaze B2 buckets, run presigned browser uploads and multipart transfers, index metadata, and move files across providers.",
+    badge: "Object Storage",
+    supports: [
+      "Backblaze B2 S3-compatible endpoint integration with AWS SDK v3.",
+      "Presigned browser uploads/downloads and verified multipart uploads.",
+      "Cross-cloud transfers between B2, R2, S3, and connected OAuth drives.",
+    ],
+    connectionSteps: [
+      "Create a Backblaze B2 Application Key scoped to your target bucket with read/write/list access.",
+      "Copy your B2 bucket's S3-compatible endpoint (for example, https://s3.us-west-004.backblazeb2.com).",
+      "Select Backblaze B2 in DockMore Connections, enter your endpoint, region, bucket, and key pair, and verify connectivity.",
+    ],
+    operations: [
+      {
+        operation: "List & browse prefixes",
+        supported: "Yes",
+        notes: "Delimiter-based folder view",
+      },
+      {
+        operation: "Direct presigned upload/download",
+        supported: "Yes",
+        notes: "Short-lived signed URLs",
+      },
+      { operation: "Multipart upload", supported: "Yes", notes: "S3 multipart API" },
+      {
+        operation: "Cross-provider copy / move",
+        supported: "Yes",
+        notes: "Verified via BullMQ worker",
+      },
+      {
+        operation: "Live bucket storage quota",
+        supported: "No",
+        notes: "Not exposed via S3 object API",
+      },
+    ],
+    requiredPermissions: [
+      "listBuckets, listFiles, readFiles, writeFiles, and deleteFiles capabilities on the target Backblaze B2 application key.",
+    ],
+    limitations: [
+      "The S3-compatible API does not report bucket capacity or account billing usage.",
+      "Bucket CORS rules must allow PUT/GET/HEAD from your DockMore origin for direct browser uploads.",
+    ],
+    pricingImplications: [
+      "Backblaze charges directly for B2 storage, Class B/C transactions, and egress beyond free allowances.",
+      "DockMore charges only for your DockMore workspace subscription.",
+    ],
+  },
+  {
+    slug: "wasabi",
+    name: "Wasabi",
+    headline: "Manage Wasabi hot cloud storage buckets in one unified BYOS workspace",
+    description:
+      "Connect Wasabi S3 buckets with regional endpoints, orchestrate presigned and multipart uploads, search indexed metadata, and transfer files safely.",
+    badge: "Object Storage",
+    supports: [
+      "Wasabi regional S3-compatible endpoints via AWS SDK v3.",
+      "Presigned uploads, downloads, and multipart uploads with ETag verification.",
+      "Server-side metadata indexing and queued cross-cloud copy/move jobs.",
+    ],
+    connectionSteps: [
+      "Create an IAM access key and policy in the Wasabi console scoped to your bucket.",
+      "Note your bucket's Wasabi regional endpoint (for example, https://s3.us-east-1.wasabisys.com).",
+      "Choose Wasabi in DockMore Connections, provide your bucket credentials, and run Test & Connect.",
+    ],
+    operations: [
+      { operation: "List & browse prefixes", supported: "Yes", notes: "S3 ListObjectsV2" },
+      {
+        operation: "Direct presigned upload/download",
+        supported: "Yes",
+        notes: "Short-lived signed URLs",
+      },
+      { operation: "Multipart upload", supported: "Yes", notes: "S3 multipart API" },
+      {
+        operation: "Cross-provider copy / move",
+        supported: "Yes",
+        notes: "Streamed via BullMQ worker",
+      },
+      { operation: "Live bucket quota", supported: "No", notes: "Not exposed via standard S3 API" },
+    ],
+    requiredPermissions: [
+      "s3:ListBucket, s3:GetObject, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload, and s3:ListMultipartUploadParts on the bucket.",
+    ],
+    limitations: [
+      "Standard S3 object APIs do not return Wasabi account quota metrics.",
+      "Wasabi minimum storage duration policies apply directly on your Wasabi account when deleting or overwriting objects.",
+    ],
+    pricingImplications: [
+      "Wasabi charges directly for stored capacity and any applicable API or egress policies on your Wasabi plan.",
+      "DockMore bills separately for platform subscriptions and worker allowances.",
+    ],
+  },
+  {
+    slug: "digitalocean-spaces",
+    name: "DigitalOcean Spaces",
+    headline: "Browse and transfer DigitalOcean Spaces alongside your other clouds",
+    description:
+      "Connect DigitalOcean Spaces object storage buckets with Spaces access keys, browse folders, upload directly, and transfer across providers.",
+    badge: "Object Storage",
+    supports: [
+      "DigitalOcean Spaces S3-compatible endpoints via AWS SDK v3.",
+      "Presigned browser uploads, downloads, and multipart uploads.",
+      "Centralized metadata indexing, search, favorites, and worker-verified moves.",
+    ],
+    connectionSteps: [
+      "Generate a Spaces Access Key and Secret Key from the DigitalOcean API settings.",
+      "Copy your regional Spaces endpoint (for example, https://nyc3.digitaloceanspaces.com).",
+      "Select DigitalOcean Spaces in DockMore Connections, enter your Space name, region, and keys, and verify access.",
+    ],
+    operations: [
+      { operation: "List & browse prefixes", supported: "Yes", notes: "Delimiter folder browsing" },
+      {
+        operation: "Direct presigned upload/download",
+        supported: "Yes",
+        notes: "Requires Space CORS config",
+      },
+      { operation: "Multipart upload", supported: "Yes", notes: "Server-verified parts" },
+      {
+        operation: "Cross-provider copy / move",
+        supported: "Yes",
+        notes: "Queued BullMQ transfer",
+      },
+      { operation: "Live bucket quota", supported: "No", notes: "Not exposed via S3 object API" },
+    ],
+    requiredPermissions: [
+      "Read/Write Spaces access key permissions covering the target DigitalOcean Space.",
+    ],
+    limitations: [
+      "Live Space capacity usage is not exposed by the S3-compatible object API.",
+      "Configure CORS in DigitalOcean Space Settings to enable direct browser presigned uploads.",
+    ],
+    pricingImplications: [
+      "DigitalOcean charges directly for Spaces subscriptions, overage storage, and outbound bandwidth.",
+      "DockMore bills only for your DockMore platform tier.",
+    ],
+  },
+  {
+    slug: "dropbox",
+    name: "Dropbox",
+    headline: "Connect Dropbox with OAuth 2.0 + PKCE, live quota, and cursor sync",
+    description:
+      "Manage Dropbox files and folders alongside S3 buckets, monitor real Dropbox storage quota, and sync changes incrementally with cursor tokens.",
+    badge: "OAuth Cloud Drive",
+    supports: [
+      "OAuth 2.0 + PKCE offline authorization with encrypted server-side token storage.",
+      "Live Dropbox space allocation and usage display via /users/get_space_usage.",
+      "Incremental cursor sync via Dropbox list_folder/get_latest_cursor and list_folder/continue.",
+    ],
+    connectionSteps: [
+      "Ensure DROPBOX_CLIENT_ID and DROPBOX_CLIENT_SECRET are configured on your DockMore deployment.",
+      "Open Connections and click Connect Dropbox to review permissions on Dropbox's consent screen.",
+      "DockMore stores your encrypted refresh token server-side and immediately validates account access.",
+    ],
+    operations: [
+      { operation: "Browse folders & files", supported: "Yes", notes: "Normalized path hierarchy" },
+      {
+        operation: "Upload & download",
+        supported: "Yes",
+        notes: "Server-streamed; session upload > 8 MB",
+      },
+      { operation: "Rename, copy, move, delete", supported: "Yes", notes: "Dropbox API v2" },
+      {
+        operation: "Incremental sync",
+        supported: "Yes",
+        notes: "Cursor-based list_folder/continue",
+      },
+      { operation: "Live storage quota", supported: "Yes", notes: "Uses /2/users/get_space_usage" },
+    ],
+    requiredPermissions: [
+      "account_info.read, files.metadata.read, files.metadata.write, files.content.read, and files.content.write.",
+    ],
+    limitations: [
+      "OAuth credentials never leave the server; uploads and downloads stream through DockMore's authorized API.",
+      "Dropbox Paper or proprietary shortcuts may have export/read limitations depending on Dropbox API support.",
+    ],
+    pricingImplications: [
+      "Dropbox storage capacity remains billed under your Dropbox plan.",
+      "DockMore meters connections, file operations, transfer bytes, and sync executions according to your DockMore tier.",
+    ],
+  },
+  {
+    slug: "onedrive",
+    name: "Microsoft OneDrive",
+    headline: "Connect Microsoft OneDrive via Microsoft Graph OAuth 2.0 + PKCE",
+    description:
+      "Browse OneDrive folders, run resumable Graph upload sessions, monitor real quota, and sync changes using Microsoft Graph delta links.",
+    badge: "OAuth Cloud Drive",
+    supports: [
+      "Microsoft identity platform OAuth 2.0 + PKCE with configurable tenant ID (personal & work/school).",
+      "Resumable Graph upload sessions for files larger than 4 MB and async native copy monitoring.",
+      "Incremental metadata delta sync using @odata.deltaLink.",
+    ],
+    connectionSteps: [
+      "Ensure MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET are configured in your DockMore server environment.",
+      "Click Connect Microsoft OneDrive in DockMore Connections and sign in with your Microsoft account.",
+      "Approve the requested OneDrive permissions to activate the connection in your workspace.",
+    ],
+    operations: [
+      { operation: "Browse folders & files", supported: "Yes", notes: "Graph DriveItem hierarchy" },
+      {
+        operation: "Upload & download",
+        supported: "Yes",
+        notes: "Server-streamed; upload session > 4 MB",
+      },
+      {
+        operation: "Rename, copy, move, delete",
+        supported: "Yes",
+        notes: "Async copy monitor polling",
+      },
+      {
+        operation: "Incremental sync",
+        supported: "Yes",
+        notes: "Graph /root/delta with deltaLink",
+      },
+      { operation: "Live storage quota", supported: "Yes", notes: "Reads Graph /me/drive quota" },
+    ],
+    requiredPermissions: ["Files.ReadWrite, offline_access, and User.Read via Microsoft Graph."],
+    limitations: [
+      "Microsoft identity platform does not offer a single-token OAuth revoke endpoint; disconnecting deletes DockMore's encrypted tokens immediately and can be paired with revoking app consent in your Microsoft account.",
+      "OAuth tokens never reach the browser; transfers stream securely through DockMore's API and worker.",
+    ],
+    pricingImplications: [
+      "OneDrive capacity and Microsoft 365 subscriptions remain billed by Microsoft.",
+      "DockMore meters platform usage (connections, transfers, operations, syncs) under your DockMore plan.",
+    ],
+  },
+  {
+    slug: "box",
+    name: "Box",
+    headline: "Manage Box folders, chunked uploads, and event sync in DockMore",
+    description:
+      "Connect Box accounts with OAuth 2.0 + PKCE, support chunked uploads with SHA-1 verification, inspect quota, and transfer files across clouds.",
+    badge: "OAuth Cloud Drive",
+    supports: [
+      "Box OAuth 2.0 + PKCE with single-flight rotating refresh token persistence.",
+      "Multipart uploads up to 20 MB and SHA-1 verified chunked upload sessions for larger files.",
+      "User Events change cursor sync and live space usage reporting (honestly handling Enterprise unlimited accounts).",
+    ],
+    connectionSteps: [
+      "Configure BOX_CLIENT_ID and BOX_CLIENT_SECRET in your DockMore server environment.",
+      "Click Connect Box in DockMore Connections and grant access in Box's OAuth screen.",
+      "DockMore encrypts your rotating refresh token with AES-256-GCM and validates your Box drive.",
+    ],
+    operations: [
+      { operation: "Browse folders & files", supported: "Yes", notes: "Typed file/folder Box IDs" },
+      {
+        operation: "Upload & download",
+        supported: "Yes",
+        notes: "Server-streamed; chunked session > 20 MB",
+      },
+      { operation: "Rename, copy, move, delete", supported: "Yes", notes: "Box Content API v2.0" },
+      { operation: "Incremental sync", supported: "Yes", notes: "Box /2.0/events change stream" },
+      {
+        operation: "Live storage quota",
+        supported: "Yes",
+        notes: "Omits total on unlimited plans",
+      },
+    ],
+    requiredPermissions: ["Box application read/write files and folders scope (root_readwrite)."],
+    limitations: [
+      "Box uses single-use rotating refresh tokens; disconnecting an app on Box requires reauthorization.",
+      "Enterprise accounts with unlimited Box allocation do not have a finite total limit reported.",
+    ],
+    pricingImplications: [
+      "Box storage, seats, and API tiers remain billed under your Box contract.",
+      "DockMore bills solely for your DockMore management plan.",
+    ],
+  },
 ];
 
 export const COMPARISON_PAGES: ComparisonLandingSpec[] = [
@@ -583,7 +856,7 @@ export const DEFAULT_FAQS: DefaultFAQSpec[] = [
     category: "BYOS & Storage",
     question: "Which storage providers are supported right now?",
     answer:
-      "DockMore currently supports Cloudflare R2, Amazon S3, Custom S3-Compatible endpoints (over SSRF-validated HTTPS), and Google Drive. Additional providers such as Backblaze B2, Wasabi, DigitalOcean Spaces, Dropbox, OneDrive, and Box are planned for future releases.",
+      "DockMore supports Cloudflare R2, Amazon S3, Backblaze B2, Wasabi, DigitalOcean Spaces, Custom S3-Compatible HTTPS endpoints (with SSRF validation), Google Drive, Dropbox, Microsoft OneDrive, and Box.",
   },
   {
     category: "Security",

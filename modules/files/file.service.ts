@@ -545,9 +545,17 @@ export async function deleteItem(params: {
     workspaceId: params.workspaceId,
     connectionId: connection._id,
   };
-  if (isFolder && connection.provider === "s3") {
+  if (isFolder && (connection.provider === "s3" || connection.provider === "dropbox")) {
     const escapedPrefix = params.providerFileId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    cacheFilter.providerFileId = { $regex: `^${escapedPrefix}` };
+    cacheFilter.providerFileId =
+      connection.provider === "dropbox"
+        ? { $regex: `^${escapedPrefix}(?:/|$)` }
+        : { $regex: `^${escapedPrefix}` };
+  } else if (isFolder) {
+    cacheFilter.$or = [
+      { providerFileId: params.providerFileId },
+      { parentId: params.providerFileId },
+    ];
   } else {
     cacheFilter.providerFileId = params.providerFileId;
   }

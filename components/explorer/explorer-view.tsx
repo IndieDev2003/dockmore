@@ -669,8 +669,11 @@ export function ExplorerView() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All providers</SelectItem>
-                <SelectItem value="s3">S3 / R2</SelectItem>
+                <SelectItem value="s3">S3-Compatible</SelectItem>
                 <SelectItem value="google_drive">Google Drive</SelectItem>
+                <SelectItem value="dropbox">Dropbox</SelectItem>
+                <SelectItem value="onedrive">Microsoft OneDrive</SelectItem>
+                <SelectItem value="box">Box</SelectItem>
               </SelectContent>
             </Select>
           )}

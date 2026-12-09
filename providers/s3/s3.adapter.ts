@@ -16,6 +16,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { NotFoundError, ProviderError, ValidationError } from "@/lib/errors";
+import type { S3Preset } from "@/lib/validation/schemas";
 import type {
   CompletedPart,
   ConnectionTestResult,
@@ -38,7 +39,7 @@ export interface S3AdapterConfig {
   accessKeyId: string;
   secretAccessKey: string;
   forcePathStyle?: boolean;
-  preset?: "aws_s3" | "cloudflare_r2" | "custom_s3";
+  preset?: S3Preset;
 }
 
 const PRESIGNED_URL_TTL_SECONDS = 300; // 5 minutes

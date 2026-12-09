@@ -10,7 +10,7 @@
 **Styling:** Tailwind CSS  
 **Billing:** Razorpay / Stripe through a provider-independent billing architecture  
 **Background processing:** BullMQ + Redis  
-**Storage integrations:** AWS S3 SDK v3, Google Drive API v3  
+**Storage integrations:** AWS S3 SDK v3 (Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, Custom S3), Google Drive API v3, Dropbox API v2, Microsoft Graph API v1.0 (OneDrive), Box Content API v2.0  
 **Language:** TypeScript  
 **Testing:** Vitest + Playwright  
 **Deployment:** Docker  
@@ -63,21 +63,30 @@ DockMore is a BYOS cloud-storage management SaaS.
 
 Users connect their existing cloud-storage accounts and manage files through one centralized interface.
 
-Initial providers:
+Supported providers:
 
-- Cloudflare R2
-- Amazon S3
-- Custom S3-compatible storage
-- Google Drive
+### S3-compatible object storage (AWS SDK v3 + SSRF validation)
 
-Future providers:
+- Cloudflare R2 (`preset: "cloudflare_r2"`)
+- Amazon S3 (`preset: "aws_s3"`)
+- Backblaze B2 (`preset: "backblaze_b2"`)
+- Wasabi (`preset: "wasabi"`)
+- DigitalOcean Spaces (`preset: "digitalocean_spaces"`)
+- Custom S3-compatible storage (`preset: "custom_s3"`)
 
-- Backblaze B2
-- Wasabi
-- DigitalOcean Spaces
-- Dropbox
-- Microsoft OneDrive
-- Box
+### OAuth 2.0 cloud drives (PKCE + server-streamed transfers)
+
+- Google Drive (`provider: "google_drive"`)
+- Dropbox (`provider: "dropbox"`)
+- Microsoft OneDrive (`provider: "onedrive"`)
+- Box (`provider: "box"`)
+
+Future next-wave providers (not yet implemented):
+
+- Google Cloud Storage (native JSON API)
+- Azure Blob Storage
+- pCloud
+- Nextcloud / WebDAV
 
 DockMore does not provide customer file-storage capacity.
 
@@ -306,8 +315,11 @@ Future workspace support may include teams and organizations, but it is not part
 | Notifications | Sonner |
 | Queues | BullMQ |
 | Queue storage | Redis |
-| S3 integration | AWS SDK v3 |
+| S3 integration | AWS SDK v3 (S3, R2, Backblaze B2, Wasabi, DO Spaces, Custom S3) |
 | Google Drive | Google Drive API v3 |
+| Dropbox | Dropbox API v2 (native fetch REST adapter) |
+| Microsoft OneDrive | Microsoft Graph API v1.0 (native fetch REST adapter) |
+| Box | Box Content API v2.0 (native fetch REST adapter) |
 | Billing | Razorpay / Stripe adapters |
 | Rich text editor | Tiptap |
 | AI integration | Provider-independent AI adapter |
@@ -604,19 +616,34 @@ Support:
 - Move.
 - Provider capabilities.
 
-Initial integrations:
+Supported integrations:
 
-1. S3-compatible storage.
-2. Cloudflare R2.
-3. Google Drive.
+1. **S3-compatible object storage** (`providers/s3/s3.adapter.ts`): Cloudflare R2, Amazon S3, Backblaze B2, Wasabi, DigitalOcean Spaces, and Custom S3 endpoints. Uses AWS SDK v3, SSRF-checked HTTPS endpoints, presigned browser uploads/downloads, and ETag-verified multipart uploads (`supportsQuota: false`).
+2. **Google Drive** (`providers/google-drive/google-drive.adapter.ts`): Google Drive API v3 with OAuth 2.0 + PKCE, incremental Changes API cursors, Workspace export handling, and live quota.
+3. **Dropbox** (`providers/dropbox/dropbox.adapter.ts`): Dropbox API v2 native `fetch` adapter using normalized `path_lower` identifiers (matching `DeletedMetadata` entries during incremental cursor sync via `/2/files/list_folder/get_latest_cursor`), chunked upload sessions above 8 MB, live `/users/get_space_usage` quota, and `/2/auth/token/revoke`.
+4. **Microsoft OneDrive** (`providers/onedrive/onedrive.adapter.ts`): Microsoft Graph API v1.0 native `fetch` adapter using `driveItem.id` (`"root"` for root), configurable `MICROSOFT_TENANT_ID` (default `"common"`), 320 KiB-aligned resumable upload sessions above 4 MB, bounded async monitor polling for `POST .../copy`, Graph delta link sync (`/me/drive/root/delta`), and live quota. Note: Microsoft identity platform does not provide a single-token revoke endpoint; disconnecting deletes DockMore's encrypted credentials immediately.
+5. **Box** (`providers/box/box.adapter.ts`): Box Content API v2.0 native `fetch` adapter using typed `file:<id>` / `folder:<id>` identifiers (`folder:0` for root) to prevent file/folder ID collisions, SHA-1 verified chunked upload sessions above 20 MB, User Events incremental sync (`stream_type=changes`), `/oauth2/revoke`, and `space_amount <= 0` unlimited-plan quota handling.
 
-Keep provider-specific calls inside adapters.
+Implementation invariants:
 
-Use least-privilege OAuth scopes for Google Drive.
+- Keep provider-specific calls inside adapters.
+- Use least-privilege OAuth scopes per provider (for Google Drive, do not assume `drive.file` grants access to pre-existing user files).
+- OAuth adapters MUST keep tokens strictly on the server: `initUpload()` returns `{ strategy: "server" }` and `getDownloadAccess()` returns `{ mode: "stream" }`.
+- OAuth adapters MUST serialize token refreshes with a single-flight lock and persist updated credentials via `onTokensRefreshed` (critical for Box's single-use rotating refresh tokens).
+- Never expose provider credentials to the browser.
 
-Do not assume `drive.file` provides unrestricted access to existing Drive files.
+## 11.1 Provider Extension Checklist (Future Reference)
 
-Never expose provider credentials to the browser.
+When adding a new storage provider or S3 preset, update every layer below consistently:
+
+1. **Schema & validation (`lib/validation/schemas.ts`)**: Add the provider slug to `PROVIDER_TYPES` (or preset to `S3_PRESETS`).
+2. **Mongoose enums (`models/storage-connection.model.ts`, `models/webhook-subscription.model.ts`)**: Derived from `PROVIDER_TYPES`.
+3. **Environment & labels (`lib/env.ts`, `.env.example`, `lib/utils/format.ts`)**: Add server-only OAuth credentials/redirect vars and display labels in `getProviderLabel()`.
+4. **Adapter & registry (`providers/<name>/<name>.adapter.ts`, `providers/registry.ts`)**: Implement `StorageProviderAdapter` (plus OAuth helpers if OAuth), declare honest `ProviderCapabilities`, register in `getProviderCatalog()`, `getDefaultCapabilities()`, and `createProviderAdapter()`.
+5. **OAuth flow & lifecycle (`lib/auth/oauth-state.ts`, `app/api/v1/connections/oauth/[provider]/`, `modules/connections/connection.service.ts`)**: Support provider in the dynamic OAuth authorize/callback handlers, token refresh persistence, and best-effort token revocation on disconnect.
+6. **Cache cleanup (`modules/files/file.service.ts`)**: Ensure folder deletion cleans up cached descendant rows correctly for both path-keyed and ID-keyed providers.
+7. **Dashboard & SEO UI (`components/connections/connections-view.tsx`, `components/explorer/explorer-view.tsx`, `components/search/search-view.tsx`, `config/site.ts`, `app/(marketing)/providers/page.tsx`)**: Expose presets/OAuth cards, explorer/search filters, and accurate `/integrations/<slug>` documentation (auto-included in `app/sitemap.ts`).
+8. **Automated tests (`tests/unit/`, `tests/security/security-hardening.test.ts`)**: Mock network APIs, verify single-flight token refresh, server-only OAuth streaming, and SSRF protections.
 
 ---
 
@@ -826,8 +853,14 @@ Create pages for:
 
 - `/integrations/cloudflare-r2`
 - `/integrations/amazon-s3`
-- `/integrations/google-drive`
+- `/integrations/backblaze-b2`
+- `/integrations/wasabi`
+- `/integrations/digitalocean-spaces`
 - `/integrations/s3-compatible-storage`
+- `/integrations/google-drive`
+- `/integrations/dropbox`
+- `/integrations/onedrive`
+- `/integrations/box`
 
 Each provider page must explain:
 
@@ -1713,11 +1746,13 @@ Respect applicable consent and unsubscribe requirements for marketing messages.
 
 ## OAuth
 
-- Validate state.
-- Use PKCE where supported.
+- Validate state using AES-256-GCM encrypted `httpOnly` state cookies bound with user/provider AAD (`lib/auth/oauth-state.ts`) and constant-time comparison (`crypto.timingSafeEqual`).
+- Use PKCE (`S256`) across Google Drive, Dropbox, Microsoft OneDrive, and Box.
+- Route OAuth authorize/callback requests through `/api/v1/connections/oauth/[provider]/{authorize,callback}` (and keep `/api/v1/connections/google/{authorize,callback}` as a backward-compatible alias).
+- Store server-only OAuth credentials via `GOOGLE_*`, `DROPBOX_*`, `MICROSOFT_*`, and `BOX_*` environment variables (never exposed to browser code).
 - Validate redirect URIs.
-- Secure refresh-token storage.
-- Handle expiration and revocation.
+- Secure encrypted refresh-token storage and persist rotated refresh tokens via `onTokensRefreshed`.
+- Handle expiration and best-effort revocation on disconnect (noting Microsoft identity platform has no single-token revoke endpoint).
 
 ## Custom S3 endpoint security
 
@@ -2134,7 +2169,7 @@ Test:
 
 ## Phase 12 — Future expansion
 
-- Additional storage providers.
+- Additional storage providers wave 1 completed (Backblaze B2, Wasabi, DigitalOcean Spaces, Dropbox, Microsoft OneDrive, Box); next-wave providers (Google Cloud Storage native API, Azure Blob Storage, pCloud, Nextcloud / WebDAV) remain future expansion.
 - Team workspaces.
 - Organization subscriptions.
 - Shared connections.

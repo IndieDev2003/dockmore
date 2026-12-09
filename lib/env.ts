@@ -13,6 +13,16 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
   GOOGLE_REDIRECT_URI: z.string().optional(),
+  DROPBOX_CLIENT_ID: z.string().optional(),
+  DROPBOX_CLIENT_SECRET: z.string().optional(),
+  DROPBOX_REDIRECT_URI: z.string().optional(),
+  MICROSOFT_CLIENT_ID: z.string().optional(),
+  MICROSOFT_CLIENT_SECRET: z.string().optional(),
+  MICROSOFT_TENANT_ID: z.string().default("common"),
+  MICROSOFT_REDIRECT_URI: z.string().optional(),
+  BOX_CLIENT_ID: z.string().optional(),
+  BOX_CLIENT_SECRET: z.string().optional(),
+  BOX_REDIRECT_URI: z.string().optional(),
   ALLOW_PRIVATE_S3_ENDPOINTS: z
     .enum(["true", "false"])
     .optional()
