@@ -9,19 +9,31 @@ services:
       - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    networks:
+      - dockmore_edge
     depends_on:
-      - web
+      web:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
 
   web:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    stop_grace_period: 30s
     env_file:
       - .env.local
     environment:
       NODE_ENV: production
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://:${REDIS_PASSWORD:-dockmore-change-me}@redis:6379
+    networks:
+      - dockmore_edge
+      - dockmore_internal
     depends_on:
       redis:
         condition: service_healthy
@@ -30,6 +42,12 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.50"
+          memory: 1024M
 
   worker:
     build:
@@ -37,26 +55,72 @@ services:
       dockerfile: Dockerfile
     command: ["pnpm", "worker"]
     restart: unless-stopped
+    stop_grace_period: 30s
     env_file:
       - .env.local
     environment:
       NODE_ENV: production
-      REDIS_URL: redis://redis:6379
+      REDIS_URL: redis://:${REDIS_PASSWORD:-dockmore-change-me}@redis:6379
+    networks:
+      - dockmore_internal
     depends_on:
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f 'workers/index.ts' >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1024M
 
   redis:
     image: redis:8-alpine
     restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:-dockmore-change-me}
+      - --rename-command
+      - FLUSHALL
+      - ""
+      - --rename-command
+      - FLUSHDB
+      - ""
+      - --rename-command
+      - CONFIG
+      - ""
     volumes:
       - redis_data:/data
+    networks:
+      - dockmore_internal
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test:
+        [
+          "CMD-SHELL",
+          'REDISCLI_AUTH="${REDIS_PASSWORD:-dockmore-change-me}" redis-cli ping | grep -q PONG',
+        ]
       interval: 10s
       timeout: 3s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+networks:
+  dockmore_edge:
+    driver: bridge
+  dockmore_internal:
+    driver: bridge
+    internal: true
 
 volumes:
   redis_data:

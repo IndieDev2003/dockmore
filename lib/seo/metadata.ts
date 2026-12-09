@@ -64,11 +64,12 @@ export function buildPageMetadata(input: PageMetadataInput): Metadata {
   const ogTitle = input.ogTitle?.trim() || input.title;
   const ogDescription = input.ogDescription?.trim() || input.description;
 
+  const effectiveOgImage = input.ogImage?.trim() || (forceNoIndex ? null : "/opengraph-image");
   const images =
-    input.ogImage && /^https?:\/\//i.test(input.ogImage)
-      ? [{ url: input.ogImage }]
-      : input.ogImage?.startsWith("/")
-        ? [{ url: buildCanonicalUrl(input.ogImage) }]
+    effectiveOgImage && /^https?:\/\//i.test(effectiveOgImage)
+      ? [{ url: effectiveOgImage }]
+      : effectiveOgImage?.startsWith("/")
+        ? [{ url: buildCanonicalUrl(effectiveOgImage) }]
         : undefined;
 
   return {
@@ -82,6 +83,7 @@ export function buildPageMetadata(input: PageMetadataInput): Metadata {
       description: ogDescription,
       url: canonical,
       siteName: SITE_CONFIG.brandName,
+      locale: "en_US",
       type: input.type ?? "website",
       ...(images ? { images } : {}),
       ...(input.type === "article" && input.publishedTime

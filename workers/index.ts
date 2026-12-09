@@ -1,5 +1,6 @@
 import { connectDB } from "@/lib/db/mongoose";
 import { logger } from "@/lib/logger";
+import { captureException } from "@/lib/monitoring/error-tracker";
 import { closeAllQueues, getQueue, QUEUE_NAMES } from "@/lib/queue/queues";
 import { parseRedisConnectionConfig } from "@/lib/queue/redis";
 import { startBillingReconciliationWorker } from "@/workers/billing-reconciliation.worker";
@@ -92,9 +93,17 @@ async function main() {
 
   process.on("SIGINT", () => void shutdown("SIGINT"));
   process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("unhandledRejection", (reason) => {
+    captureException(reason, { source: "worker_unhandled_rejection" });
+  });
+  process.on("uncaughtException", (error) => {
+    captureException(error, { source: "worker_uncaught_exception" });
+    void shutdown("uncaughtException");
+  });
 }
 
 main().catch((error) => {
   logger.error("Worker bootstrap failed", { error });
+  captureException(error, { source: "worker_bootstrap" });
   process.exit(1);
 });

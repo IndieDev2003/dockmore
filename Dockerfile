@@ -24,6 +24,7 @@ COPY --from=builder --chown=dockmore:nodejs /app/pnpm-lock.yaml ./pnpm-lock.yaml
 COPY --from=builder --chown=dockmore:nodejs /app/node_modules ./node_modules
 COPY --from=builder --chown=dockmore:nodejs /app/.next ./.next
 COPY --from=builder --chown=dockmore:nodejs /app/public ./public
+COPY --from=builder --chown=dockmore:nodejs /app/config ./config
 COPY --from=builder --chown=dockmore:nodejs /app/lib ./lib
 COPY --from=builder --chown=dockmore:nodejs /app/models ./models
 COPY --from=builder --chown=dockmore:nodejs /app/modules ./modules
@@ -33,4 +34,5 @@ COPY --from=builder --chown=dockmore:nodejs /app/tsconfig.json ./tsconfig.json
 
 USER dockmore
 EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD wget -qO- http://localhost:3000/api/v1/health || exit 1
 CMD ["pnpm", "start"]

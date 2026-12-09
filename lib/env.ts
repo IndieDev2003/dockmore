@@ -50,6 +50,14 @@ const envSchema = z.object({
   ANTHROPIC_DEFAULT_MODEL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_DEFAULT_MODEL: z.string().optional(),
+
+  // Production hardening & monitoring (server-only)
+  REDIS_PASSWORD: z.string().optional(),
+  ERROR_REPORTING_WEBHOOK_URL: z.string().url().optional(),
+
+  // Optional Search Console site verification tokens
+  GOOGLE_SITE_VERIFICATION: z.string().optional(),
+  BING_SITE_VERIFICATION: z.string().optional(),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

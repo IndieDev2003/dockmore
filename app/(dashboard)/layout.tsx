@@ -1,8 +1,13 @@
+import type { Metadata } from "next";
 import { type ReactNode, Suspense } from "react";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requirePageTenantContext } from "@/lib/authorization/tenant";
 import { getUserEntitlements } from "@/modules/entitlements/entitlement.service";
+
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 function DashboardShellFallback() {
   return (

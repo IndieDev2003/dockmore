@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Guard against secrets in NEXT_PUBLIC_* variables
+        run: |
+          if grep -rnE "NEXT_PUBLIC_.*(SECRET|KEY|TOKEN|PASSWORD)" app components config lib models modules providers workers .env.example; then
+            echo "ERROR: Potential secret detected in NEXT_PUBLIC_* variable."
+            exit 1
+          fi
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit, Security & Performance Tests
+        run: pnpm test
+
+      - name: Production Build
+        run: pnpm build

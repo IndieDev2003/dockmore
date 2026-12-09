@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { AppError, InternalError, ValidationError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
+import { captureException } from "@/lib/monitoring/error-tracker";
 
 export interface ApiSuccessResponse<T> {
   ok: true;
@@ -87,6 +88,7 @@ export function handleApiError(error: unknown): NextResponse<ApiErrorResponse> {
   }
 
   logger.error("Unhandled API exception", { error });
+  captureException(error, { source: "api_handler" });
   const internal = new InternalError();
   return NextResponse.json(
     { ok: false, error: internal.toJSON() },

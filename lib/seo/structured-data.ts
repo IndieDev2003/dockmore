@@ -8,6 +8,7 @@ export function buildOrganizationJsonLd() {
     "@type": "Organization",
     name: SITE_CONFIG.legalName,
     url: baseUrl,
+    logo: buildCanonicalUrl("/icon-512.png"),
     email: SITE_CONFIG.supportEmail,
   };
 }
@@ -20,6 +21,11 @@ export function buildWebSiteJsonLd() {
     name: SITE_CONFIG.brandName,
     url: baseUrl,
     description: SITE_CONFIG.defaultDescription,
+    potentialAction: {
+      "@type": "SearchAction",
+      target: `${baseUrl}/help/articles?q={search_term_string}`,
+      "query-input": "required name=search_term_string",
+    },
   };
 }
 
@@ -93,6 +99,10 @@ export function buildArticleJsonLd(article: {
     publisher: {
       "@type": "Organization",
       name: SITE_CONFIG.legalName,
+      logo: {
+        "@type": "ImageObject",
+        url: buildCanonicalUrl("/icon-512.png"),
+      },
     },
     ...(article.image ? { image: [article.image] } : {}),
   };

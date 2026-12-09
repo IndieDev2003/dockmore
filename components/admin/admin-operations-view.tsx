@@ -115,7 +115,24 @@ export function AdminTransfersView() {
     queryFn: () => apiFetch<{ transfers: AdminTransferRow[] }>("/api/v1/admin/transfers"),
   });
 
+  const monitoringQuery = useQuery({
+    queryKey: ["admin-monitoring"],
+    queryFn: () =>
+      apiFetch<{
+        redis: { status: string; latencyMs: number | null };
+        queues: {
+          name: string;
+          waiting: number;
+          active: number;
+          failed: number;
+          delayed: number;
+          completed: number;
+        }[];
+      }>("/api/v1/admin/monitoring"),
+  });
+
   const transfers = query.data?.transfers ?? [];
+  const queues = monitoringQuery.data?.queues ?? [];
 
   return (
     <div className="space-y-6">
@@ -125,9 +142,28 @@ export function AdminTransfersView() {
           Transfer Queue Health
         </h1>
         <p className="text-sm text-muted-foreground">
-          Monitor cross-provider transfer jobs, verification states, and failed jobs.
+          Monitor BullMQ queue depths, cross-provider transfer jobs, verification states, and failed
+          jobs.
         </p>
       </div>
+
+      {queues.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {queues.map((q) => (
+            <Card key={q.name}>
+              <CardHeader className="pb-2">
+                <CardDescription className="font-mono text-xs">{q.name}</CardDescription>
+                <CardTitle className="text-base">
+                  {q.active} active · {q.waiting} waiting
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground">
+                Failed: {q.failed} · Delayed: {q.delayed} · Completed: {q.completed}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       <Card>
         <CardHeader>

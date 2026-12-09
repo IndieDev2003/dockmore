@@ -35,10 +35,32 @@ interface AdminOverview {
   systemHealth: { database: string; redisConfigured: boolean };
 }
 
+interface AdminMonitoringSnapshot {
+  database: { status: string; latencyMs: number };
+  redis: { status: string; latencyMs: number | null };
+  queues: {
+    name: string;
+    waiting: number;
+    active: number;
+    completed: number;
+    failed: number;
+    delayed: number;
+    paused: boolean;
+  }[];
+  memory: { rssMb: number; heapUsedMb: number };
+  uptimeSeconds: number;
+  incidents: { failedTransfers: number; failedWebhooks: number };
+}
+
 export function AdminDashboardView() {
   const overviewQuery = useQuery({
     queryKey: ["admin-overview"],
     queryFn: () => apiFetch<AdminOverview>("/api/v1/admin/overview"),
+  });
+
+  const monitoringQuery = useQuery({
+    queryKey: ["admin-monitoring"],
+    queryFn: () => apiFetch<AdminMonitoringSnapshot>("/api/v1/admin/monitoring"),
   });
 
   if (overviewQuery.isLoading) {
@@ -77,7 +99,14 @@ export function AdminDashboardView() {
             admin metrics.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => overviewQuery.refetch()}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            void overviewQuery.refetch();
+            void monitoringQuery.refetch();
+          }}
+        >
           <RefreshCw className="size-4" />
           Refresh
         </Button>
@@ -160,10 +189,32 @@ export function AdminDashboardView() {
             </div>
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Redis / BullMQ</span>
-              <Badge variant={ov.systemHealth.redisConfigured ? "secondary" : "outline"}>
-                {ov.systemHealth.redisConfigured ? "configured" : "not configured"}
+              <Badge
+                variant={
+                  monitoringQuery.data?.redis.status === "ok"
+                    ? "secondary"
+                    : ov.systemHealth.redisConfigured
+                      ? "destructive"
+                      : "outline"
+                }
+              >
+                {monitoringQuery.data?.redis.status ??
+                  (ov.systemHealth.redisConfigured ? "configured" : "not configured")}
+                {monitoringQuery.data?.redis.latencyMs !== null &&
+                monitoringQuery.data?.redis.latencyMs !== undefined
+                  ? ` (${monitoringQuery.data.redis.latencyMs}ms)`
+                  : ""}
               </Badge>
             </div>
+            {monitoringQuery.data && (
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">App Memory / Uptime</span>
+                <span className="text-xs">
+                  {monitoringQuery.data.memory.heapUsedMb}MB heap ·{" "}
+                  {monitoringQuery.data.uptimeSeconds}s
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <span className="text-muted-foreground">Failed / Refunded Payments</span>
               <span className="text-xs">

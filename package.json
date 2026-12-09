@@ -10,6 +10,9 @@
     "lint": "biome check",
     "format": "biome format --write",
     "test": "vitest run",
+    "test:security": "vitest run tests/security",
+    "test:perf": "vitest run tests/performance",
+    "test:e2e": "playwright test",
     "test:watch": "vitest",
     "worker": "tsx workers/index.ts",
     "worker:dev": "tsx watch workers/index.ts"
@@ -54,6 +57,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",

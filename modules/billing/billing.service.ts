@@ -510,3 +510,103 @@ export async function reconcileExpiredSubscriptions(now = new Date()): Promise<{
 
   return { downgradedCount };
 }
+
+export interface BillingAnomalySummary {
+  failedWebhookCount: number;
+  pastDueCount: number;
+  stalePastDueCount: number;
+  mismatchedPaidWorkspaces: number;
+}
+
+export function detectBillingAnomalies(input: {
+  failedWebhookCount: number;
+  subscriptions: Array<{
+    workspaceId: string;
+    planCode: string;
+    status: string;
+    gracePeriodEndsAt?: Date | null;
+  }>;
+  recentPaidWorkspaceIds: Set<string>;
+  now?: Date;
+}): BillingAnomalySummary {
+  const now = input.now ?? new Date();
+  let pastDueCount = 0;
+  let stalePastDueCount = 0;
+  let mismatchedPaidWorkspaces = 0;
+
+  for (const sub of input.subscriptions) {
+    if (sub.status === "past_due") {
+      pastDueCount += 1;
+      if (!sub.gracePeriodEndsAt || sub.gracePeriodEndsAt <= now) {
+        stalePastDueCount += 1;
+      }
+    }
+    if (sub.planCode === "free" && input.recentPaidWorkspaceIds.has(sub.workspaceId)) {
+      mismatchedPaidWorkspaces += 1;
+    }
+  }
+
+  return {
+    failedWebhookCount: input.failedWebhookCount,
+    pastDueCount,
+    stalePastDueCount,
+    mismatchedPaidWorkspaces,
+  };
+}
+
+export async function runBillingReconciliationAudit(params: {
+  adminUserId?: string;
+  reason: "manual" | "scheduled";
+}) {
+  await connectDB();
+  const now = new Date();
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
+  const { downgradedCount } = await reconcileExpiredSubscriptions(now);
+
+  const [failedWebhookCount, subscriptions, recentPaidPayments] = await Promise.all([
+    BillingWebhookEventModel.countDocuments({ status: "failed" }),
+    SubscriptionModel.find().select("workspaceId planCode status gracePeriodEndsAt").lean(),
+    PaymentModel.find({
+      status: "paid",
+      createdAt: { $gte: thirtyDaysAgo },
+    })
+      .select("workspaceId")
+      .lean(),
+  ]);
+
+  const recentPaidWorkspaceIds = new Set(recentPaidPayments.map((p) => p.workspaceId.toString()));
+
+  const anomalies = detectBillingAnomalies({
+    failedWebhookCount,
+    subscriptions: subscriptions.map((s) => ({
+      workspaceId: s.workspaceId.toString(),
+      planCode: s.planCode,
+      status: s.status,
+      gracePeriodEndsAt: s.gracePeriodEndsAt ?? null,
+    })),
+    recentPaidWorkspaceIds,
+    now,
+  });
+
+  if (params.adminUserId) {
+    await recordActivity({
+      userId: params.adminUserId,
+      action: "admin.billing.reconciled",
+      resourceType: "billing",
+      resourceName: params.reason,
+      status: "success",
+      details: {
+        downgradedCount,
+        ...anomalies,
+      },
+    });
+  }
+
+  return {
+    reconciledAt: now.toISOString(),
+    reason: params.reason,
+    downgradedCount,
+    anomalies,
+  };
+}
