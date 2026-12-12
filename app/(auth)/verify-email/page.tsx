@@ -14,7 +14,7 @@ function VerifyEmailContent() {
   const isVerified = status === "verified";
 
   return (
-    <Card>
+    <Card className="[--card-spacing:--spacing(6)] shadow-sm">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-xl">
           {isVerified ? (

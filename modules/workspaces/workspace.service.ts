@@ -88,7 +88,7 @@ export async function ensureUserBootstrap(user: {
     newlyCreatedWorkspace = true;
   }
 
-  if (!profile.defaultWorkspaceId || !profile.defaultWorkspaceId.equals(workspace._id)) {
+  if (!profile.defaultWorkspaceId?.equals(workspace._id)) {
     profile.defaultWorkspaceId = workspace._id;
     await profile.save();
   }

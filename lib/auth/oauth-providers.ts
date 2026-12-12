@@ -1,4 +1,4 @@
-export const AUTH_OAUTH_PROVIDERS = ["google", "github", "microsoft"] as const;
+export const AUTH_OAUTH_PROVIDERS = ["google", "github", "microsoft", "cloudflare"] as const;
 
 export type AuthOAuthProviderId = (typeof AUTH_OAUTH_PROVIDERS)[number];
 
@@ -11,6 +11,7 @@ export const AUTH_OAUTH_PROVIDER_LABELS: Record<AuthOAuthProviderId, string> = {
   google: "Google",
   github: "GitHub",
   microsoft: "Microsoft",
+  cloudflare: "Cloudflare",
 };
 
 export function isAuthOAuthProviderId(value: string): value is AuthOAuthProviderId {
@@ -65,6 +66,22 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   unable_to_get_user_info: "We could not complete sign-in with the provider. Please try again.",
   failed_to_get_user_info: "We could not complete sign-in with the provider. Please try again.",
   invalid_callback_request: "We could not complete sign-in with the provider. Please try again.",
+  storage_provider_signin_not_allowed:
+    "Storage OAuth providers cannot be used to sign in. Connect them from Storage Connections instead.",
+  missing_refresh_token:
+    "The storage provider did not return a refresh token. Revoke existing access in your provider account and reconnect.",
+  usage_limit_reached:
+    "You have reached your plan's connected storage account limit. Upgrade your plan or disconnect an existing account.",
+  plan_upgrade_required:
+    "You have reached your plan's connected storage account limit. Upgrade your plan or disconnect an existing account.",
+  better_auth_account_not_found:
+    "Could not locate the authorized storage account. Please try connecting again.",
+  unsupported_provider: "This storage provider is not supported.",
+  redirect_uri_mismatch:
+    "The OAuth redirect URI does not match the URL registered with the provider.",
+  invalid_origin: "The request origin is not trusted by the authentication server.",
+  cloudflare_oauth_not_connected:
+    "Connect your Cloudflare account via OAuth before managing R2 buckets.",
 };
 
 export function formatAuthOAuthError(

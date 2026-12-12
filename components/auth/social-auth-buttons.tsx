@@ -54,6 +54,7 @@ export function SocialAuthButtons({
         callbackURL,
         newUserCallbackURL: "/dashboard",
         errorCallbackURL: resolvedErrorUrl,
+        disableRedirect: true,
       });
 
       if (result?.error) {
@@ -64,7 +65,19 @@ export function SocialAuthButtons({
         onError?.(message);
         toast.error(message);
         setPendingProvider(null);
+        return;
       }
+
+      const redirectUrl = result?.data?.url;
+      if (redirectUrl) {
+        window.location.assign(redirectUrl);
+        return;
+      }
+
+      const fallbackMessage = `Could not start ${provider.name} sign-in. Verify provider settings and try again.`;
+      onError?.(fallbackMessage);
+      toast.error(fallbackMessage);
+      setPendingProvider(null);
     } catch {
       const message = `Unable to connect with ${provider.name} right now. Please try again.`;
       onError?.(message);

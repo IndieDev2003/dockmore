@@ -1,9 +1,11 @@
 "use client";
 
+import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LifeBuoy, MessageSquarePlus, RefreshCw, RotateCcw, Send } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { FormFieldError } from "@/components/forms/field-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,10 +68,6 @@ export function CustomerSupportView() {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [category, setCategory] = useState("storage_connections");
-  const [subject, setSubject] = useState("");
-  const [description, setDescription] = useState("");
-  const [replyBody, setReplyBody] = useState("");
 
   const ticketsQuery = useQuery({
     queryKey: ["support-tickets"],
@@ -86,16 +84,15 @@ export function CustomerSupportView() {
   });
 
   const createMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (payload: { category: string; subject: string; description: string }) =>
       apiFetch<{ ticket: TicketSummary }>("/api/v1/support/tickets", {
         method: "POST",
-        body: JSON.stringify({ category, subject, description }),
+        body: JSON.stringify(payload),
       }),
     onSuccess: (res) => {
       toast.success(`Support ticket ${res.ticket.ticketNumber} created`);
       setCreateOpen(false);
-      setSubject("");
-      setDescription("");
+      createTicketForm.reset();
       setSelectedId(res.ticket.id);
       void queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
     },
@@ -103,14 +100,14 @@ export function CustomerSupportView() {
   });
 
   const replyMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (body: string) =>
       apiFetch("/api/v1/support/messages", {
         method: "POST",
-        body: JSON.stringify({ ticketId: selectedId, body: replyBody }),
+        body: JSON.stringify({ ticketId: selectedId, body }),
       }),
     onSuccess: () => {
       toast.success("Reply sent");
-      setReplyBody("");
+      replyForm.reset();
       void queryClient.invalidateQueries({ queryKey: ["support-ticket", selectedId] });
       void queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
     },
@@ -129,6 +126,31 @@ export function CustomerSupportView() {
       void queryClient.invalidateQueries({ queryKey: ["support-tickets"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Failed to reopen ticket"),
+  });
+
+  const createTicketForm = useForm({
+    defaultValues: {
+      category: "storage_connections",
+      subject: "",
+      description: "",
+    },
+    onSubmit: async ({ value }) => {
+      await createMutation.mutateAsync({
+        category: value.category,
+        subject: value.subject.trim(),
+        description: value.description.trim(),
+      });
+    },
+  });
+
+  const replyForm = useForm({
+    defaultValues: {
+      body: "",
+    },
+    onSubmit: async ({ value }) => {
+      if (!value.body.trim()) return;
+      await replyMutation.mutateAsync(value.body.trim());
+    },
   });
 
   const tickets = ticketsQuery.data?.tickets ?? [];
@@ -156,7 +178,7 @@ export function CustomerSupportView() {
               </Button>
             }
           />
-          <DialogContent>
+          <DialogContent className="max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Create Support Ticket</DialogTitle>
               <DialogDescription>
@@ -167,50 +189,94 @@ export function CustomerSupportView() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                createMutation.mutate();
+                e.stopPropagation();
+                void createTicketForm.handleSubmit();
               }}
               className="space-y-4"
             >
-              <div className="space-y-1.5">
-                <Label htmlFor="ticket-category">Category</Label>
-                <Select value={category} onValueChange={(v) => setCategory(v ?? "other")}>
-                  <SelectTrigger id="ticket-category">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CATEGORIES.map((c) => (
-                      <SelectItem key={c.value} value={c.value}>
-                        {c.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ticket-subject">Subject</Label>
-                <Input
-                  id="ticket-subject"
-                  required
-                  minLength={3}
-                  maxLength={200}
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="Brief summary of the issue"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ticket-description">Description</Label>
-                <Textarea
-                  id="ticket-description"
-                  required
-                  minLength={10}
-                  maxLength={10000}
-                  rows={5}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Include provider type, error code, and steps to reproduce..."
-                />
-              </div>
+              <createTicketForm.Field name="category">
+                {(field) => (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ticket-category">Category</Label>
+                    <Select
+                      value={field.state.value}
+                      onValueChange={(v) => field.handleChange(v ?? "other")}
+                    >
+                      <SelectTrigger id="ticket-category" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CATEGORIES.map((c) => (
+                          <SelectItem key={c.value} value={c.value}>
+                            {c.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+              </createTicketForm.Field>
+
+              <createTicketForm.Field
+                name="subject"
+                validators={{
+                  onChange: ({ value }) => {
+                    const trimmed = value.trim();
+                    if (trimmed.length < 3) return "Subject must be at least 3 characters";
+                    if (trimmed.length > 200) return "Subject must be 200 characters or fewer";
+                    return undefined;
+                  },
+                }}
+              >
+                {(field) => (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ticket-subject">Subject</Label>
+                    <Input
+                      id="ticket-subject"
+                      required
+                      minLength={3}
+                      maxLength={200}
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      placeholder="Brief summary of the issue"
+                    />
+                    <FormFieldError meta={field.state.meta} />
+                  </div>
+                )}
+              </createTicketForm.Field>
+
+              <createTicketForm.Field
+                name="description"
+                validators={{
+                  onChange: ({ value }) => {
+                    const trimmed = value.trim();
+                    if (trimmed.length < 10) return "Description must be at least 10 characters";
+                    if (trimmed.length > 10000)
+                      return "Description must be 10,000 characters or fewer";
+                    return undefined;
+                  },
+                }}
+              >
+                {(field) => (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ticket-description">Description</Label>
+                    <Textarea
+                      id="ticket-description"
+                      required
+                      minLength={10}
+                      maxLength={10000}
+                      rows={5}
+                      value={field.state.value}
+                      onBlur={field.handleBlur}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      placeholder="Include provider type, error code, and steps to reproduce..."
+                    />
+                    <FormFieldError meta={field.state.meta} />
+                  </div>
+                )}
+              </createTicketForm.Field>
+
               <DialogFooter>
                 <Button type="submit" disabled={createMutation.isPending}>
                   {createMutation.isPending ? "Submitting..." : "Submit Ticket"}
@@ -330,19 +396,34 @@ export function CustomerSupportView() {
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (replyBody.trim()) replyMutation.mutate();
+                      e.stopPropagation();
+                      void replyForm.handleSubmit();
                     }}
                     className="space-y-2 border-t pt-4"
                   >
-                    <Label htmlFor="customer-reply">Reply</Label>
-                    <Textarea
-                      id="customer-reply"
-                      rows={3}
-                      value={replyBody}
-                      onChange={(e) => setReplyBody(e.target.value)}
-                      placeholder="Write your reply..."
-                      required
-                    />
+                    <replyForm.Field
+                      name="body"
+                      validators={{
+                        onChange: ({ value }) =>
+                          !value.trim() ? "Reply message is required" : undefined,
+                      }}
+                    >
+                      {(field) => (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="customer-reply">Reply</Label>
+                          <Textarea
+                            id="customer-reply"
+                            rows={3}
+                            value={field.state.value}
+                            onBlur={field.handleBlur}
+                            onChange={(e) => field.handleChange(e.target.value)}
+                            placeholder="Write your reply..."
+                            required
+                          />
+                          <FormFieldError meta={field.state.meta} />
+                        </div>
+                      )}
+                    </replyForm.Field>
                     <Button type="submit" size="sm" disabled={replyMutation.isPending}>
                       <Send className="size-3.5" />
                       {replyMutation.isPending ? "Sending..." : "Send Reply"}

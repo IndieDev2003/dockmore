@@ -47,6 +47,10 @@ describe("Better Auth Social OAuth Configuration & Routes", () => {
     delete process.env.MICROSOFT_CLIENT_ID;
     delete process.env.MICROSOFT_CLIENT_SECRET;
     delete process.env.MICROSOFT_TENANT_ID;
+    delete process.env.AUTH_CLOUDFLARE_CLIENT_ID;
+    delete process.env.AUTH_CLOUDFLARE_CLIENT_SECRET;
+    delete process.env.CLOUDFLARE_CLIENT_ID;
+    delete process.env.CLOUDFLARE_CLIENT_SECRET;
   });
 
   afterEach(() => {
@@ -58,7 +62,7 @@ describe("Better Auth Social OAuth Configuration & Routes", () => {
     expect(getEnabledAuthOAuthProviders({})).toEqual([]);
   });
 
-  it("enables Google, GitHub, and Microsoft when AUTH_* env vars are set", () => {
+  it("enables Google, GitHub, Microsoft, and Cloudflare when AUTH_* env vars are set", () => {
     const env: Record<string, string | undefined> = {
       AUTH_GOOGLE_CLIENT_ID: "google-id",
       AUTH_GOOGLE_CLIENT_SECRET: "google-secret",
@@ -67,6 +71,8 @@ describe("Better Auth Social OAuth Configuration & Routes", () => {
       AUTH_MICROSOFT_CLIENT_ID: "ms-id",
       AUTH_MICROSOFT_CLIENT_SECRET: "ms-secret",
       AUTH_MICROSOFT_TENANT_ID: "organizations",
+      AUTH_CLOUDFLARE_CLIENT_ID: "cf-id",
+      AUTH_CLOUDFLARE_CLIENT_SECRET: "cf-secret",
     };
 
     const config = buildBetterAuthSocialProviders(env);
@@ -86,12 +92,18 @@ describe("Better Auth Social OAuth Configuration & Routes", () => {
         tenantId: "organizations",
         prompt: "select_account",
       },
+      cloudflare: {
+        clientId: "cf-id",
+        clientSecret: "cf-secret",
+        tokenEndpointAuth: { method: "client_secret_basic" },
+      },
     });
 
     expect(getEnabledAuthOAuthProviders(env)).toEqual([
       { id: "google", name: "Google" },
       { id: "github", name: "GitHub" },
       { id: "microsoft", name: "Microsoft" },
+      { id: "cloudflare", name: "Cloudflare" },
     ]);
   });
 

@@ -1,3 +1,4 @@
+import type { BetterAuthStorageProviderId } from "@/lib/auth/storage-oauth-providers";
 import { ValidationError } from "@/lib/errors";
 import type { ProviderType, S3Preset } from "@/lib/validation/schemas";
 import { BOX_CAPABILITIES, BoxAdapter, type BoxCredentials } from "@/providers/box/box.adapter";
@@ -32,6 +33,7 @@ export interface ProviderCatalogEntry {
   status: "available" | "coming_soon";
   capabilities: ProviderCapabilities;
   configured: boolean;
+  betterAuthProviderId?: BetterAuthStorageProviderId;
   oauthAuthorizePath?: string;
   requiredEnvVars?: string[];
 }
@@ -126,6 +128,7 @@ export function getProviderCatalog(): ProviderCatalogEntry[] {
       status: "available",
       capabilities: GOOGLE_DRIVE_CAPABILITIES,
       configured: googleConfigured,
+      betterAuthProviderId: "storage_google_drive",
       oauthAuthorizePath: "/api/v1/connections/google/authorize",
       requiredEnvVars: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
     },
@@ -138,6 +141,7 @@ export function getProviderCatalog(): ProviderCatalogEntry[] {
       status: "available",
       capabilities: DROPBOX_CAPABILITIES,
       configured: dropboxConfigured,
+      betterAuthProviderId: "storage_dropbox",
       oauthAuthorizePath: "/api/v1/connections/oauth/dropbox/authorize",
       requiredEnvVars: ["DROPBOX_CLIENT_ID", "DROPBOX_CLIENT_SECRET"],
     },
@@ -150,6 +154,7 @@ export function getProviderCatalog(): ProviderCatalogEntry[] {
       status: "available",
       capabilities: ONEDRIVE_CAPABILITIES,
       configured: onedriveConfigured,
+      betterAuthProviderId: "storage_onedrive",
       oauthAuthorizePath: "/api/v1/connections/oauth/onedrive/authorize",
       requiredEnvVars: ["MICROSOFT_CLIENT_ID", "MICROSOFT_CLIENT_SECRET"],
     },
@@ -162,6 +167,7 @@ export function getProviderCatalog(): ProviderCatalogEntry[] {
       status: "available",
       capabilities: BOX_CAPABILITIES,
       configured: boxConfigured,
+      betterAuthProviderId: "storage_box",
       oauthAuthorizePath: "/api/v1/connections/oauth/box/authorize",
       requiredEnvVars: ["BOX_CLIENT_ID", "BOX_CLIENT_SECRET"],
     },

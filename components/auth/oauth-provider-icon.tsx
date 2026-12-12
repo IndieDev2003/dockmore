@@ -54,6 +54,20 @@ export function OAuthProviderIcon({
           <rect x="13" y="13" width="10" height="10" fill="#FFB900" />
         </svg>
       );
+    case "cloudflare":
+    case "storage_cloudflare_r2":
+      return (
+        <svg viewBox="0 0 24 24" className={className} aria-hidden="true" focusable="false">
+          <path
+            fill="#F38020"
+            d="M16.5 17.5H6.1c-2.2 0-4-1.7-4-3.9 0-2 1.5-3.6 3.4-3.8C6.1 7.1 8.5 5 11.4 5c2.7 0 5 1.8 5.7 4.3.5-.2 1-.3 1.5-.3 2.1 0 3.8 1.7 3.8 3.8 0 2.5-1.9 4.7-5.9 4.7Z"
+          />
+          <path
+            fill="#FAAE40"
+            d="M18.6 10.6c-.4 0-.8.1-1.2.2-.3-.2-.6-.2-.9-.2-1.4 0-2.6 1-2.9 2.4-.2 0-.4-.1-.6-.1-1.5 0-2.7 1.2-2.7 2.6 0 .7.3 1.4.8 1.9h7.5c2 0 3.5-1.5 3.5-3.4s-1.5-3.4-3.5-3.4Z"
+          />
+        </svg>
+      );
     default:
       return <KeyRound className={className} aria-hidden="true" />;
   }

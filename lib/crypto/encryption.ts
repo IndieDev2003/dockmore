@@ -165,7 +165,7 @@ export function decryptCredentials<T extends Record<string, unknown>>(
   let envelope: EncryptedEnvelope;
   try {
     envelope = JSON.parse(encryptedPayload) as EncryptedEnvelope;
-  } catch (error) {
+  } catch (_error) {
     throw new ValidationError(
       "Invalid encrypted credential format",
       undefined,
@@ -174,8 +174,8 @@ export function decryptCredentials<T extends Record<string, unknown>>(
   }
 
   if (
-    !envelope ||
-    envelope.v !== 1 ||
+    // !envelope ||
+    envelope?.v !== 1 ||
     envelope.alg !== "AES-256-GCM-ENVELOPE" ||
     typeof envelope.keyVersion !== "string" ||
     !envelope.wrappedDek ||

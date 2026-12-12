@@ -1,12 +1,21 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Activity, AlertTriangle, HardDrive, Info, RefreshCw } from "lucide-react";
+import { Activity, AlertTriangle, Database, HardDrive, Info, RefreshCw } from "lucide-react";
 import Link from "next/link";
+import { useEffect, useState } from "react";
+import { OAuthProviderIcon } from "@/components/auth/oauth-provider-icon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -50,6 +59,38 @@ interface UsageHistoryRecord {
   createdAt: string;
 }
 
+interface CloudflareStatusResponse {
+  configured: boolean;
+  connected: boolean;
+  email?: string;
+  accounts: Array<{ id: string; name: string }>;
+}
+
+interface CloudflareBucketsResponse {
+  accountId: string;
+  buckets: Array<{
+    name: string;
+    location?: string;
+    storageClass?: string;
+    usage?: {
+      totalStorageBytes: number;
+      totalObjectCount: number;
+      payloadSizeBytes: number;
+      infrequentAccessPayloadSizeBytes: number;
+      uploadCount: number;
+      asOf?: string;
+    };
+    usageError?: string;
+  }>;
+  summary: {
+    bucketCount: number;
+    totalStorageBytes: number;
+    totalObjectCount: number;
+    totalStandardBytes: number;
+    totalInfrequentAccessBytes: number;
+  };
+}
+
 const METRIC_LABELS: Record<string, string> = {
   connections: "Active Storage Connections",
   active_transfers: "Concurrent Active Transfers",
@@ -61,6 +102,8 @@ const METRIC_LABELS: Record<string, string> = {
 };
 
 export function UsageView() {
+  const [selectedCfAccountId, setSelectedCfAccountId] = useState("");
+
   const usageQuery = useQuery({
     queryKey: ["usage-summary"],
     queryFn: () => apiFetch<UsageSummaryResponse>("/api/v1/usage"),
@@ -69,6 +112,30 @@ export function UsageView() {
   const historyQuery = useQuery({
     queryKey: ["usage-history"],
     queryFn: () => apiFetch<{ history: UsageHistoryRecord[] }>("/api/v1/usage/history"),
+  });
+
+  const cfStatusQuery = useQuery({
+    queryKey: ["cloudflare-status"],
+    queryFn: () => apiFetch<CloudflareStatusResponse>("/api/v1/cloudflare/status"),
+  });
+
+  const cfAccounts = cfStatusQuery.data?.accounts ?? [];
+
+  useEffect(() => {
+    if (cfAccounts.length > 0 && !cfAccounts.some((a) => a.id === selectedCfAccountId)) {
+      setSelectedCfAccountId(cfAccounts[0].id);
+    }
+  }, [cfAccounts, selectedCfAccountId]);
+
+  const activeCfAccountId = selectedCfAccountId || cfAccounts[0]?.id || "";
+
+  const cfBucketsQuery = useQuery({
+    queryKey: ["cloudflare-r2-buckets", activeCfAccountId],
+    enabled: Boolean(cfStatusQuery.data?.connected && activeCfAccountId),
+    queryFn: () =>
+      apiFetch<CloudflareBucketsResponse>(
+        `/api/v1/cloudflare/buckets?accountId=${encodeURIComponent(activeCfAccountId)}&includeUsage=true`,
+      ),
   });
 
   if (usageQuery.isLoading) {
@@ -179,6 +246,128 @@ export function UsageView() {
         </CardContent>
       </Card>
 
+      {/* Cloudflare R2 Live Provider Usage */}
+      {cfStatusQuery.data?.connected && cfAccounts.length > 0 && (
+        <Card>
+          <CardHeader className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <OAuthProviderIcon providerId="cloudflare" />
+                Cloudflare R2 Storage Usage (Provider-Reported)
+              </CardTitle>
+              <CardDescription>
+                Live storage and object counts reported by Cloudflare R2. Billed directly by
+                Cloudflare, separate from DockMore platform allowances.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {cfAccounts.length > 1 && (
+                <Select
+                  value={activeCfAccountId}
+                  onValueChange={(v) => setSelectedCfAccountId(v ?? "")}
+                >
+                  <SelectTrigger className="h-8 w-52 text-xs">
+                    <SelectValue placeholder="Cloudflare account" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {cfAccounts.map((acc) => (
+                      <SelectItem key={acc.id} value={acc.id}>
+                        {acc.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => cfBucketsQuery.refetch()}
+                disabled={cfBucketsQuery.isFetching}
+              >
+                <RefreshCw
+                  className={`size-3.5 ${cfBucketsQuery.isFetching ? "animate-spin" : ""}`}
+                />
+                Sync R2 Usage
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {cfBucketsQuery.isLoading ? (
+              <Skeleton className="h-32 w-full rounded-lg" />
+            ) : cfBucketsQuery.data ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-lg border bg-muted/20 p-3">
+                    <p className="text-xs text-muted-foreground">Total R2 Buckets</p>
+                    <p className="mt-1 text-lg font-semibold">
+                      {cfBucketsQuery.data.summary.bucketCount}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border bg-muted/20 p-3">
+                    <p className="text-xs text-muted-foreground">Total Storage Used</p>
+                    <p className="mt-1 text-lg font-semibold">
+                      {formatBytes(cfBucketsQuery.data.summary.totalStorageBytes)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border bg-muted/20 p-3">
+                    <p className="text-xs text-muted-foreground">Total Objects</p>
+                    <p className="mt-1 text-lg font-semibold">
+                      {cfBucketsQuery.data.summary.totalObjectCount.toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+
+                {cfBucketsQuery.data.buckets.length === 0 ? (
+                  <div className="flex flex-col items-center rounded-lg border border-dashed py-6 text-center text-xs text-muted-foreground">
+                    <Database className="mb-1.5 size-6" />
+                    No R2 buckets found in this Cloudflare account.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Bucket</TableHead>
+                          <TableHead>Class</TableHead>
+                          <TableHead>Location</TableHead>
+                          <TableHead>Storage Used</TableHead>
+                          <TableHead>Objects</TableHead>
+                          <TableHead>Active Uploads</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {cfBucketsQuery.data.buckets.map((bucket) => (
+                          <TableRow key={bucket.name}>
+                            <TableCell className="text-xs font-medium">{bucket.name}</TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {bucket.storageClass ?? "Standard"}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {bucket.location ? bucket.location.toUpperCase() : "Auto"}
+                            </TableCell>
+                            <TableCell className="text-xs">
+                              {bucket.usage
+                                ? formatBytes(bucket.usage.totalStorageBytes)
+                                : (bucket.usageError ?? "—")}
+                            </TableCell>
+                            <TableCell className="text-xs">
+                              {bucket.usage ? bucket.usage.totalObjectCount.toLocaleString() : "—"}
+                            </TableCell>
+                            <TableCell className="text-xs text-muted-foreground">
+                              {bucket.usage ? bucket.usage.uploadCount.toLocaleString() : "—"}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </>
+            ) : null}
+          </CardContent>
+        </Card>
+      )}
+
       {/* Usage history */}
       <Card>
         <CardHeader>
@@ -191,34 +380,38 @@ export function UsageView() {
               No usage events recorded yet.
             </p>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Metric</TableHead>
-                  <TableHead>Quantity</TableHead>
-                  <TableHead>Source</TableHead>
-                  <TableHead>Recorded</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {history.map((entry) => (
-                  <TableRow key={entry.id}>
-                    <TableCell className="text-xs font-medium">
-                      {METRIC_LABELS[entry.metric] ?? entry.metric}
-                    </TableCell>
-                    <TableCell className="text-xs">
-                      {entry.metric === "transfer_bytes_processed"
-                        ? formatBytes(entry.quantity)
-                        : entry.quantity.toLocaleString()}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{entry.source}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {formatDateTime(entry.createdAt)}
-                    </TableCell>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Metric</TableHead>
+                    <TableHead>Quantity</TableHead>
+                    <TableHead>Source</TableHead>
+                    <TableHead>Recorded</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {history.map((entry) => (
+                    <TableRow key={entry.id}>
+                      <TableCell className="text-xs font-medium">
+                        {METRIC_LABELS[entry.metric] ?? entry.metric}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {entry.metric === "transfer_bytes_processed"
+                          ? formatBytes(entry.quantity)
+                          : entry.quantity.toLocaleString()}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {entry.source}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">
+                        {formatDateTime(entry.createdAt)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           )}
         </CardContent>
       </Card>

@@ -28,7 +28,7 @@ export async function getServerSession(
     const auth = await getAuth();
     const hdrs = requestHeaders ?? (await headers());
     const result = await auth.api.getSession({ headers: hdrs });
-    if (!result || !result.user || !result.session) {
+    if (!result?.user || !result.session) {
       return null;
     }
 

@@ -377,7 +377,7 @@ export class GoogleDriveAdapter implements StorageProviderAdapter {
     }
   }
 
-  async initUpload(options: UploadInitOptions): Promise<UploadInitResult> {
+  async initUpload(_options: UploadInitOptions): Promise<UploadInitResult> {
     // Keep OAuth credentials strictly on the server: Google Drive uploads stream through DockMore's authenticated upload endpoint.
     return {
       strategy: "server",

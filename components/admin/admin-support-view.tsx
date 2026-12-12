@@ -1,10 +1,12 @@
 "use client";
 
+import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, LifeBuoy, Plus, Save, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { TiptapEditor } from "@/components/blog/tiptap-editor";
+import { FormFieldError } from "@/components/forms/field-error";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -70,8 +72,6 @@ export function AdminSupportView() {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
-  const [replyBody, setReplyBody] = useState("");
-  const [isInternalNote, setIsInternalNote] = useState(false);
 
   // Knowledge base state
   const [kbEditingId, setKbEditingId] = useState<string | null>(null);
@@ -118,19 +118,32 @@ export function AdminSupportView() {
   });
 
   const sendMessageMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (payload: { body: string; isInternalNote: boolean }) =>
       apiFetch(`/api/v1/admin/support/${selectedTicketId}/messages`, {
         method: "POST",
-        body: JSON.stringify({ body: replyBody, isInternalNote }),
+        body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
-      toast.success(isInternalNote ? "Internal note added" : "Reply sent to customer");
-      setReplyBody("");
-      setIsInternalNote(false);
+    onSuccess: (_res, variables) => {
+      toast.success(variables.isInternalNote ? "Internal note added" : "Reply sent to customer");
+      staffReplyForm.reset();
       void queryClient.invalidateQueries({ queryKey: ["admin-support-ticket", selectedTicketId] });
       void queryClient.invalidateQueries({ queryKey: ["admin-support-tickets"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Send failed"),
+  });
+
+  const staffReplyForm = useForm({
+    defaultValues: {
+      body: "",
+      isInternalNote: false,
+    },
+    onSubmit: async ({ value }) => {
+      if (!value.body.trim()) return;
+      await sendMessageMutation.mutateAsync({
+        body: value.body.trim(),
+        isInternalNote: value.isInternalNote,
+      });
+    },
   });
 
   const saveKbMutation = useMutation({
@@ -350,36 +363,70 @@ export function AdminSupportView() {
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        if (replyBody.trim()) sendMessageMutation.mutate();
+                        e.stopPropagation();
+                        void staffReplyForm.handleSubmit();
                       }}
                       className="space-y-2 border-t pt-4"
                     >
-                      <Textarea
-                        rows={3}
-                        value={replyBody}
-                        onChange={(e) => setReplyBody(e.target.value)}
-                        placeholder={
-                          isInternalNote
-                            ? "Write an internal staff-only note..."
-                            : "Reply to customer..."
-                        }
-                        required
-                      />
+                      <staffReplyForm.Field
+                        name="body"
+                        validators={{
+                          onChange: ({ value }) =>
+                            !value.trim() ? "Reply message cannot be empty" : undefined,
+                        }}
+                      >
+                        {(field) => (
+                          <div className="space-y-1">
+                            <staffReplyForm.Subscribe selector={(s) => s.values.isInternalNote}>
+                              {(internalFlag) => (
+                                <Textarea
+                                  rows={3}
+                                  value={field.state.value}
+                                  onBlur={field.handleBlur}
+                                  onChange={(e) => field.handleChange(e.target.value)}
+                                  placeholder={
+                                    internalFlag
+                                      ? "Write an internal staff-only note..."
+                                      : "Reply to customer..."
+                                  }
+                                  required
+                                />
+                              )}
+                            </staffReplyForm.Subscribe>
+                            <FormFieldError meta={field.state.meta} />
+                          </div>
+                        )}
+                      </staffReplyForm.Field>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs">
-                          <Checkbox
-                            id="support-internal-note"
-                            checked={isInternalNote}
-                            onCheckedChange={(v) => setIsInternalNote(Boolean(v))}
-                          />
-                          <Label htmlFor="support-internal-note" className="text-xs font-normal">
-                            Internal note (hidden from customer)
-                          </Label>
-                        </div>
-                        <Button type="submit" size="sm" disabled={sendMessageMutation.isPending}>
-                          <Send className="size-3.5" />
-                          {isInternalNote ? "Save Note" : "Send Reply"}
-                        </Button>
+                        <staffReplyForm.Field name="isInternalNote">
+                          {(field) => (
+                            <div className="flex items-center gap-2 text-xs">
+                              <Checkbox
+                                id="support-internal-note"
+                                checked={field.state.value}
+                                onCheckedChange={(v) => field.handleChange(Boolean(v))}
+                              />
+                              <Label
+                                htmlFor="support-internal-note"
+                                className="text-xs font-normal"
+                              >
+                                Internal note (hidden from customer)
+                              </Label>
+                            </div>
+                          )}
+                        </staffReplyForm.Field>
+                        <staffReplyForm.Subscribe selector={(s) => s.values.isInternalNote}>
+                          {(internalFlag) => (
+                            <Button
+                              type="submit"
+                              size="sm"
+                              disabled={sendMessageMutation.isPending}
+                            >
+                              <Send className="size-3.5" />
+                              {internalFlag ? "Save Note" : "Send Reply"}
+                            </Button>
+                          )}
+                        </staffReplyForm.Subscribe>
                       </div>
                     </form>
                   </CardContent>

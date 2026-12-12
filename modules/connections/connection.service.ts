@@ -187,6 +187,17 @@ export async function resolveOwnedConnectionAdapter(
             },
           },
         );
+        const betterAuthAccountId = connection.providerConfig?.betterAuthAccountId;
+        if (typeof betterAuthAccountId === "string" && betterAuthAccountId.length > 0) {
+          const { updateBetterAuthStorageTokens } = await import("@/lib/auth/storage-oauth-sync");
+          await updateBetterAuthStorageTokens({
+            betterAuthAccountId,
+            accessToken: typeof updated.accessToken === "string" ? updated.accessToken : undefined,
+            refreshToken:
+              typeof updated.refreshToken === "string" ? updated.refreshToken : undefined,
+            expiryDate: typeof updated.expiryDate === "number" ? updated.expiryDate : undefined,
+          });
+        }
       } catch (error) {
         logger.error("Failed to persist refreshed OAuth tokens", {
           provider: connection.provider,
@@ -310,6 +321,7 @@ export async function createOrUpdateOAuthConnection(params: {
   provider: OAuthStorageProvider;
   credentials: OAuthConnectionCredentials;
   customName?: string;
+  betterAuthAccountId?: string;
 }): Promise<PublicStorageConnection> {
   await connectDB();
 
@@ -319,6 +331,9 @@ export async function createOrUpdateOAuthConnection(params: {
   const displayName = params.customName?.trim() || `${providerLabel} (${accountIdentifier})`;
 
   const lookupConditions: Array<Record<string, unknown>> = [];
+  if (params.betterAuthAccountId) {
+    lookupConditions.push({ "providerConfig.betterAuthAccountId": params.betterAuthAccountId });
+  }
   if (params.credentials.email) {
     lookupConditions.push({ "providerConfig.email": params.credentials.email });
   }
@@ -351,6 +366,8 @@ export async function createOrUpdateOAuthConnection(params: {
       email: params.credentials.email ?? accountIdentifier,
       accountId: params.credentials.accountId,
       scope: params.credentials.scope,
+      oauthSource: params.betterAuthAccountId ? "better_auth" : "direct_oauth",
+      ...(params.betterAuthAccountId ? { betterAuthAccountId: params.betterAuthAccountId } : {}),
     };
     await existing.save();
 
@@ -393,6 +410,8 @@ export async function createOrUpdateOAuthConnection(params: {
       email: params.credentials.email ?? accountIdentifier,
       accountId: params.credentials.accountId,
       scope: params.credentials.scope,
+      oauthSource: params.betterAuthAccountId ? "better_auth" : "direct_oauth",
+      ...(params.betterAuthAccountId ? { betterAuthAccountId: params.betterAuthAccountId } : {}),
     },
     capabilities: getDefaultCapabilities(params.provider),
     lastVerifiedAt: new Date(),
@@ -648,6 +667,16 @@ export async function disconnectUserConnection(
     StorageConnectionModel.deleteOne({ _id: connection._id, workspaceId }),
     FileCacheModel.deleteMany({ connectionId: connection._id, workspaceId }),
   ]);
+
+  const betterAuthAccountId = connection.providerConfig?.betterAuthAccountId;
+  if (typeof betterAuthAccountId === "string" && betterAuthAccountId.length > 0) {
+    try {
+      const { deleteBetterAuthStorageAccount } = await import("@/lib/auth/storage-oauth-sync");
+      await deleteBetterAuthStorageAccount(betterAuthAccountId);
+    } catch {
+      // Best-effort cleanup of linked Better Auth storage account
+    }
+  }
 
   await recordActivity({
     userId,

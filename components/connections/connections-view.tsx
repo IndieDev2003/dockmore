@@ -18,9 +18,11 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { CloudflareR2Panel } from "@/components/connections/cloudflare-r2-panel";
+import { FormFieldError } from "@/components/forms/field-error";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -47,6 +49,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiFetch } from "@/lib/api/client";
+import { linkSocial } from "@/lib/auth/auth-client";
+import { formatAuthOAuthError } from "@/lib/auth/oauth-providers";
+import {
+  type BetterAuthStorageProviderId,
+  isOAuthStorageProviderSlug,
+  toBetterAuthStorageProviderId,
+} from "@/lib/auth/storage-oauth-providers";
 import { formatRelativeDate, getProviderLabel } from "@/lib/utils/format";
 import type { S3Preset } from "@/lib/validation/schemas";
 
@@ -64,6 +73,7 @@ interface ConnectionItem {
     preset?: S3Preset;
     email?: string;
     scope?: string;
+    oauthSource?: "better_auth" | "direct_oauth";
   };
   capabilities: Record<string, boolean>;
   lastVerifiedAt?: string;
@@ -81,6 +91,7 @@ interface ProviderCatalogItem {
   authType: "credentials" | "oauth";
   status: "available" | "coming_soon";
   configured: boolean;
+  betterAuthProviderId?: BetterAuthStorageProviderId;
   oauthAuthorizePath?: string;
   requiredEnvVars?: string[];
 }
@@ -132,25 +143,54 @@ const PRESET_DEFAULTS: Record<
 };
 
 export function ConnectionsView() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
 
   const [s3DialogOpen, setS3DialogOpen] = useState(false);
   const [s3Preset, setS3Preset] = useState<S3Preset>("cloudflare_r2");
+  const [connectingProvider, setConnectingProvider] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<ConnectionItem | null>(null);
-  const [renameValue, setRenameValue] = useState("");
   const [disconnectTarget, setDisconnectTarget] = useState<ConnectionItem | null>(null);
 
+  const connectedParam = searchParams.get("connected");
+  const cloudflareParam = searchParams.get("cloudflare");
+  const oauthErrorParam = searchParams.get("oauthError");
+  const betterAuthErrorParam = searchParams.get("error");
+  const betterAuthErrorDescParam = searchParams.get("error_description");
+
   useEffect(() => {
-    const connected = searchParams.get("connected");
-    const oauthError = searchParams.get("oauthError");
-    if (connected) {
+    if (!connectedParam && !cloudflareParam && !oauthErrorParam && !betterAuthErrorParam) {
+      return;
+    }
+
+    if (connectedParam) {
       toast.success("Cloud storage account connected successfully.");
       void queryClient.invalidateQueries({ queryKey: ["connections"] });
-    } else if (oauthError) {
-      toast.error(`OAuth storage connection failed (${oauthError}).`);
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["usage-summary"] });
+    } else if (cloudflareParam === "connected") {
+      toast.success("Cloudflare account connected via OAuth.");
+      void queryClient.invalidateQueries({ queryKey: ["cloudflare-status"] });
+      void queryClient.invalidateQueries({ queryKey: ["cloudflare-r2-buckets"] });
+    } else if (oauthErrorParam) {
+      const formatted = formatAuthOAuthError(oauthErrorParam);
+      toast.error(formatted ?? `OAuth storage connection failed (${oauthErrorParam}).`);
+    } else if (betterAuthErrorParam) {
+      const formatted = formatAuthOAuthError(betterAuthErrorParam, betterAuthErrorDescParam);
+      toast.error(formatted ?? "OAuth storage connection failed.");
     }
-  }, [searchParams, queryClient]);
+
+    router.replace("/connections");
+  }, [
+    connectedParam,
+    cloudflareParam,
+    oauthErrorParam,
+    betterAuthErrorParam,
+    betterAuthErrorDescParam,
+    queryClient,
+    router,
+  ]);
 
   const connectionsQuery = useQuery({
     queryKey: ["connections"],
@@ -248,10 +288,20 @@ export function ConnectionsView() {
     onSuccess: () => {
       toast.success("Connection renamed");
       setRenameTarget(null);
+      renameForm.reset();
       void queryClient.invalidateQueries({ queryKey: ["connections"] });
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Failed to rename connection");
+    },
+  });
+
+  const renameForm = useForm({
+    defaultValues: { name: "" },
+    onSubmit: async ({ value }) => {
+      const cleaned = value.name.trim();
+      if (!renameTarget || !cleaned) return;
+      await renameMutation.mutateAsync({ id: renameTarget.id, name: cleaned });
     },
   });
 
@@ -272,19 +322,97 @@ export function ConnectionsView() {
     },
   });
 
-  function openS3Modal(preset: S3Preset) {
+  function openS3Modal(
+    preset: S3Preset,
+    prefill?: { name?: string; bucket?: string; endpoint?: string; region?: string },
+  ) {
     const defaults = PRESET_DEFAULTS[preset];
     setS3Preset(preset);
     s3Form.reset({
-      name: "",
-      endpoint: "",
-      region: defaults.regionDefault,
-      bucket: "",
+      name: prefill?.name ?? "",
+      endpoint: prefill?.endpoint ?? "",
+      region: prefill?.region ?? defaults.regionDefault,
+      bucket: prefill?.bucket ?? "",
       accessKeyId: "",
       secretAccessKey: "",
       forcePathStyle: defaults.forcePathStyle,
     });
     setS3DialogOpen(true);
+  }
+
+  async function startBetterAuthStorageOAuth(params: {
+    trackingKey: string;
+    betterAuthProviderId: BetterAuthStorageProviderId;
+    storageProviderSlug: string;
+    label: string;
+    customName?: string;
+  }) {
+    setConnectingProvider(params.trackingKey);
+    try {
+      const completeParams = new URLSearchParams({
+        provider: params.storageProviderSlug,
+      });
+      if (params.customName) {
+        completeParams.set("name", params.customName);
+      }
+
+      const res = await linkSocial({
+        provider: params.betterAuthProviderId,
+        callbackURL: `/api/v1/connections/oauth/better-auth/complete?${completeParams.toString()}`,
+        errorCallbackURL: "/connections",
+        disableRedirect: true,
+      });
+
+      if (res?.error) {
+        const message =
+          formatAuthOAuthError(res.error.code, res.error.message) ??
+          res.error.message ??
+          `Could not connect ${params.label}.`;
+        toast.error(message);
+        setConnectingProvider(null);
+        return;
+      }
+
+      if (res?.data?.url) {
+        window.location.assign(res.data.url);
+        return;
+      }
+
+      toast.error(`Could not start ${params.label} OAuth. Check server configuration.`);
+      setConnectingProvider(null);
+    } catch {
+      toast.error(`Unable to start ${params.label} OAuth right now. Please try again.`);
+      setConnectingProvider(null);
+    }
+  }
+
+  async function handleConnectOAuthProvider(provider: ProviderCatalogItem) {
+    if (provider.betterAuthProviderId) {
+      await startBetterAuthStorageOAuth({
+        trackingKey: provider.id,
+        betterAuthProviderId: provider.betterAuthProviderId,
+        storageProviderSlug: provider.provider,
+        label: provider.name,
+      });
+      return;
+    }
+
+    if (provider.oauthAuthorizePath) {
+      window.location.assign(provider.oauthAuthorizePath);
+    }
+  }
+
+  async function handleReconnectOAuthConnection(conn: ConnectionItem) {
+    if (!isOAuthStorageProviderSlug(conn.provider)) {
+      return;
+    }
+    await startBetterAuthStorageOAuth({
+      trackingKey: `reconnect:${conn.id}`,
+      betterAuthProviderId: toBetterAuthStorageProviderId(conn.provider),
+      storageProviderSlug: conn.provider,
+      label: conn.name,
+      customName: conn.name,
+    });
   }
 
   const connections = connectionsQuery.data?.connections ?? [];
@@ -371,7 +499,15 @@ export function ConnectionsView() {
                               : "destructive"
                         }
                       >
-                        {conn.status}
+                        {conn.status === "reauthorization_required"
+                          ? "Reauth required"
+                          : conn.status === "active"
+                            ? "Active"
+                            : conn.status === "expired"
+                              ? "Expired"
+                              : conn.status === "error"
+                                ? "Error"
+                                : conn.status}
                       </Badge>
                     </div>
                   </CardHeader>
@@ -448,12 +584,29 @@ export function ConnectionsView() {
                         size="xs"
                         onClick={() => {
                           setRenameTarget(conn);
-                          setRenameValue(conn.name);
+                          renameForm.reset({ name: conn.name });
                         }}
                       >
                         <Pencil className="size-3.5" />
                         Rename
                       </Button>
+                      {conn.authType === "oauth" &&
+                        (conn.status === "reauthorization_required" || conn.status === "expired") &&
+                        isOAuthStorageProviderSlug(conn.provider) && (
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            disabled={connectingProvider !== null}
+                            onClick={() => handleReconnectOAuthConnection(conn)}
+                          >
+                            {connectingProvider === `reconnect:${conn.id}` ? (
+                              <Loader2 className="size-3.5 animate-spin" />
+                            ) : (
+                              <ExternalLink className="size-3.5" />
+                            )}
+                            Reconnect
+                          </Button>
+                        )}
                       <Button
                         variant="ghost"
                         size="xs"
@@ -472,6 +625,18 @@ export function ConnectionsView() {
         )}
       </section>
 
+      {/* Cloudflare R2 Control Plane (OAuth bucket creation & usage) */}
+      <CloudflareR2Panel
+        onConnectBucketToExplorer={({ bucket, endpoint }) =>
+          openS3Modal("cloudflare_r2", {
+            name: `Cloudflare R2 (${bucket})`,
+            bucket,
+            endpoint,
+            region: "auto",
+          })
+        }
+      />
+
       {/* Available providers catalog */}
       <section className="space-y-3">
         <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
@@ -479,7 +644,10 @@ export function ConnectionsView() {
         </h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {providers.map((p) => (
-            <Card key={p.id} className={p.status === "coming_soon" ? "opacity-70" : undefined}>
+            <Card
+              key={p.id}
+              className={`flex flex-col ${p.status === "coming_soon" ? "opacity-70" : ""}`}
+            >
               <CardHeader className="pb-2">
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle className="flex items-center gap-2 text-base">
@@ -497,7 +665,7 @@ export function ConnectionsView() {
                 </div>
                 <CardDescription>{p.description}</CardDescription>
               </CardHeader>
-              <CardContent className="pt-2">
+              <CardContent className="mt-auto pt-2">
                 {p.status === "coming_soon" ? (
                   <Button variant="outline" size="sm" disabled className="w-full">
                     Coming in future release
@@ -513,16 +681,28 @@ export function ConnectionsView() {
                     Connect {p.name}
                   </Button>
                 ) : p.authType === "oauth" ? (
-                  p.configured && p.oauthAuthorizePath ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      render={<a href={p.oauthAuthorizePath} />}
-                    >
-                      <ExternalLink className="size-4" />
-                      Connect {p.name}
-                    </Button>
+                  p.configured && (p.betterAuthProviderId || p.oauthAuthorizePath) ? (
+                    <div className="space-y-1.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="w-full"
+                        disabled={connectingProvider !== null}
+                        onClick={() => handleConnectOAuthProvider(p)}
+                      >
+                        {connectingProvider === p.id ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <ExternalLink className="size-4" />
+                        )}
+                        Connect {p.name}
+                      </Button>
+                      {p.betterAuthProviderId && (
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          Callback: <code>/api/auth/callback/{p.betterAuthProviderId}</code>
+                        </p>
+                      )}
+                    </div>
                   ) : (
                     <div className="space-y-2">
                       <Button variant="outline" size="sm" className="w-full" disabled>
@@ -549,7 +729,7 @@ export function ConnectionsView() {
 
       {/* Connect S3 Modal powered by TanStack Form */}
       <Dialog open={s3DialogOpen} onOpenChange={setS3DialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Connect {getProviderLabel("s3", s3Preset)}</DialogTitle>
             <DialogDescription>
@@ -749,21 +929,32 @@ export function ConnectionsView() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (renameTarget && renameValue.trim()) {
-                renameMutation.mutate({ id: renameTarget.id, name: renameValue.trim() });
-              }
+              e.stopPropagation();
+              void renameForm.handleSubmit();
             }}
             className="space-y-4"
           >
-            <div className="space-y-1.5">
-              <Label htmlFor="rename-conn">Connection name</Label>
-              <Input
-                id="rename-conn"
-                value={renameValue}
-                onChange={(e) => setRenameValue(e.target.value)}
-                required
-              />
-            </div>
+            <renameForm.Field
+              name="name"
+              validators={{
+                onChange: ({ value }) =>
+                  !value.trim() ? "Connection name is required" : undefined,
+              }}
+            >
+              {(field) => (
+                <div className="space-y-1.5">
+                  <Label htmlFor="rename-conn">Connection name</Label>
+                  <Input
+                    id="rename-conn"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    required
+                  />
+                  <FormFieldError meta={field.state.meta} />
+                </div>
+              )}
+            </renameForm.Field>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setRenameTarget(null)}>
                 Cancel

@@ -1,9 +1,17 @@
+import crypto from "node:crypto";
 import { expo } from "@better-auth/expo";
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
+import { genericOAuth } from "better-auth/plugins";
 import { buildBetterAuthSocialProviders } from "@/lib/auth/oauth-config";
 import { getAuthProviderLabel } from "@/lib/auth/oauth-providers";
+import { buildBetterAuthStorageOAuthConfigs } from "@/lib/auth/storage-oauth";
+import {
+  BETTER_AUTH_STORAGE_PROVIDER_IDS,
+  isBetterAuthStorageProviderId,
+} from "@/lib/auth/storage-oauth-providers";
 import { getMongoDb } from "@/lib/db/mongo-client";
 import { connectDB } from "@/lib/db/mongoose";
 import { logger } from "@/lib/logger";
@@ -31,7 +39,7 @@ async function notifyAccountChange(params: {
   providerId: string;
   action: "linked" | "unlinked";
 }): Promise<void> {
-  if (params.providerId === "credential") {
+  if (params.providerId === "credential" || isBetterAuthStorageProviderId(params.providerId)) {
     return;
   }
   try {
@@ -75,14 +83,61 @@ async function notifyAccountChange(params: {
   }
 }
 
+const AUTH_CONFIG_VERSION = "2026-12-12-oauth-v2";
+
+function computeAuthConfigFingerprint(): string {
+  const keys = [
+    "BETTER_AUTH_URL",
+    "NEXT_PUBLIC_APP_URL",
+    "BETTER_AUTH_SECRET",
+    "AUTH_GOOGLE_CLIENT_ID",
+    "AUTH_GOOGLE_CLIENT_SECRET",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "AUTH_GITHUB_CLIENT_ID",
+    "AUTH_GITHUB_CLIENT_SECRET",
+    "GITHUB_CLIENT_ID",
+    "GITHUB_CLIENT_SECRET",
+    "AUTH_MICROSOFT_CLIENT_ID",
+    "AUTH_MICROSOFT_CLIENT_SECRET",
+    "AUTH_MICROSOFT_TENANT_ID",
+    "MICROSOFT_CLIENT_ID",
+    "MICROSOFT_CLIENT_SECRET",
+    "MICROSOFT_TENANT_ID",
+    "AUTH_CLOUDFLARE_CLIENT_ID",
+    "AUTH_CLOUDFLARE_CLIENT_SECRET",
+    "CLOUDFLARE_CLIENT_ID",
+    "CLOUDFLARE_CLIENT_SECRET",
+    "CLOUDFLARE_OAUTH_SCOPES",
+    "DROPBOX_CLIENT_ID",
+    "DROPBOX_CLIENT_SECRET",
+    "BOX_CLIENT_ID",
+    "BOX_CLIENT_SECRET",
+  ] as const;
+
+  const digest = crypto.createHash("sha256");
+  digest.update(AUTH_CONFIG_VERSION);
+  for (const key of keys) {
+    digest.update(`|${key}=${process.env[key]?.trim() ?? ""}`);
+  }
+  return digest.digest("hex");
+}
+
 async function createAuthInstance() {
   const db = await getMongoDb();
   const baseURL =
     process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
   const trustedOrigins = ["dockmore://*", "dockmore-dev://*"];
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
-  if (appUrl && appUrl !== baseURL && !trustedOrigins.includes(appUrl)) {
-    trustedOrigins.push(appUrl);
+  for (const candidate of [
+    baseURL,
+    process.env.NEXT_PUBLIC_APP_URL?.trim(),
+    ...(process.env.NODE_ENV !== "production"
+      ? ["http://localhost:3000", "http://127.0.0.1:3000"]
+      : []),
+  ]) {
+    if (candidate && !trustedOrigins.includes(candidate)) {
+      trustedOrigins.push(candidate);
+    }
   }
 
   return betterAuth({
@@ -112,11 +167,55 @@ async function createAuthInstance() {
       updateAccountOnSignIn: true,
       accountLinking: {
         enabled: true,
-        trustedProviders: ["google", "github", "microsoft"],
-        allowDifferentEmails: false,
+        trustedProviders: [
+          "google",
+          "github",
+          "microsoft",
+          "cloudflare",
+          ...BETTER_AUTH_STORAGE_PROVIDER_IDS,
+        ],
+        requireLocalEmailVerified: false,
+        allowDifferentEmails: true,
         allowUnlinkingAll: false,
-        updateUserInfoOnLink: true,
+        updateUserInfoOnLink: false,
       },
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/sign-in/social") {
+          const provider = (ctx.body as { provider?: unknown } | undefined)?.provider;
+          if (typeof provider === "string" && isBetterAuthStorageProviderId(provider)) {
+            throw new APIError("BAD_REQUEST", {
+              code: "STORAGE_PROVIDER_SIGNIN_NOT_ALLOWED",
+              message:
+                "Storage OAuth providers cannot be used to sign in. Connect them from Storage Connections instead.",
+            });
+          }
+        }
+
+        if (ctx.path === "/unlink-account") {
+          const accountId = (ctx.body as { accountId?: unknown } | undefined)?.accountId;
+          if (typeof accountId === "string") {
+            const sessionData = await getSessionFromCtx(ctx);
+            if (sessionData?.user?.id) {
+              const accounts = await ctx.context.internalAdapter.findAccounts(sessionData.user.id);
+              const target = accounts.find((acc) => acc.id === accountId);
+              if (target && !isBetterAuthStorageProviderId(target.providerId)) {
+                const signInAccounts = accounts.filter(
+                  (acc) => !isBetterAuthStorageProviderId(acc.providerId),
+                );
+                if (signInAccounts.length <= 1) {
+                  throw new APIError("BAD_REQUEST", {
+                    code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
+                    message:
+                      "You cannot unlink your only sign-in method. Set a password or link another provider first.",
+                  });
+                }
+              }
+            }
+          }
+        }
+      }),
     },
     onAPIError: {
       errorURL: "/login",
@@ -208,22 +307,39 @@ async function createAuthInstance() {
     advanced: {
       useSecureCookies: process.env.NODE_ENV === "production",
     },
-    plugins: [expo(), nextCookies()],
+    plugins: [
+      expo(),
+      genericOAuth({
+        config: buildBetterAuthStorageOAuthConfigs(),
+      }),
+      nextCookies(),
+    ],
   });
 }
 
 export type AuthInstance = Awaited<ReturnType<typeof createAuthInstance>>;
 
 declare global {
-  var __dockmoreAuthPromise: Promise<AuthInstance> | undefined;
+  var __dockmoreAuthCache:
+    | {
+        key: string;
+        promise: Promise<AuthInstance>;
+      }
+    | undefined;
 }
 
 export async function getAuth(): Promise<AuthInstance> {
-  if (!globalThis.__dockmoreAuthPromise) {
-    globalThis.__dockmoreAuthPromise = createAuthInstance().catch((error) => {
-      globalThis.__dockmoreAuthPromise = undefined;
-      throw error;
-    });
+  const key = computeAuthConfigFingerprint();
+  if (!globalThis.__dockmoreAuthCache || globalThis.__dockmoreAuthCache.key !== key) {
+    globalThis.__dockmoreAuthCache = {
+      key,
+      promise: createAuthInstance().catch((error) => {
+        if (globalThis.__dockmoreAuthCache?.key === key) {
+          globalThis.__dockmoreAuthCache = undefined;
+        }
+        throw error;
+      }),
+    };
   }
-  return globalThis.__dockmoreAuthPromise;
+  return globalThis.__dockmoreAuthCache.promise;
 }

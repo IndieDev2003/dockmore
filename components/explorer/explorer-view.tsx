@@ -1,5 +1,6 @@
 "use client";
 
+import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -34,6 +35,7 @@ import {
   FilePreviewDialog,
   type PreviewTargetFile,
 } from "@/components/explorer/file-preview-dialog";
+import { FormFieldError } from "@/components/forms/field-error";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -187,10 +189,8 @@ export function ExplorerView() {
 
   // Modals & sheets
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
-  const [newFolderName, setNewFolderName] = useState("");
 
   const [renameTarget, setRenameTarget] = useState<ExplorerFile | null>(null);
-  const [renameValue, setRenameValue] = useState("");
 
   const [deleteTarget, setDeleteTarget] = useState<ExplorerFile | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
@@ -199,9 +199,6 @@ export function ExplorerView() {
   const [detailsFile, setDetailsFile] = useState<ExplorerFile | null>(null);
 
   const [transferTarget, setTransferTarget] = useState<ExplorerFile | null>(null);
-  const [transferDestConnId, setTransferDestConnId] = useState("");
-  const [transferDestParentId, setTransferDestParentId] = useState("");
-  const [transferDestName, setTransferDestName] = useState("");
   const [transferOperation, setTransferOperation] = useState<"copy" | "move">("copy");
 
   // Upload state
@@ -261,22 +258,31 @@ export function ExplorerView() {
     : rawItems;
 
   const createFolderMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (name: string) =>
       apiFetch("/api/v1/folders", {
         method: "POST",
         body: JSON.stringify({
           connectionId: activeConnectionId,
           parentId: activeParentId || undefined,
-          name: newFolderName.trim(),
+          name,
         }),
       }),
-    onSuccess: () => {
-      toast.success(`Folder "${newFolderName.trim()}" created`);
+    onSuccess: (_res, name) => {
+      toast.success(`Folder "${name}" created`);
       setFolderDialogOpen(false);
-      setNewFolderName("");
+      folderForm.reset();
       void queryClient.invalidateQueries({ queryKey: ["explorer-files"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Failed to create folder"),
+  });
+
+  const folderForm = useForm({
+    defaultValues: { name: "" },
+    onSubmit: async ({ value }) => {
+      const cleaned = value.name.trim();
+      if (!cleaned) return;
+      await createFolderMutation.mutateAsync(cleaned);
+    },
   });
 
   const renameMutation = useMutation({
@@ -288,9 +294,19 @@ export function ExplorerView() {
     onSuccess: () => {
       toast.success("Item renamed");
       setRenameTarget(null);
+      renameForm.reset();
       void queryClient.invalidateQueries({ queryKey: ["explorer-files"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Rename failed"),
+  });
+
+  const renameForm = useForm({
+    defaultValues: { name: "" },
+    onSubmit: async ({ value }) => {
+      const cleaned = value.name.trim();
+      if (!renameTarget || !cleaned) return;
+      await renameMutation.mutateAsync({ file: renameTarget, name: cleaned });
+    },
   });
 
   const deleteMutation = useMutation({
@@ -349,16 +365,20 @@ export function ExplorerView() {
   });
 
   const transferMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: (values: {
+      destinationConnectionId: string;
+      destinationName: string;
+      destinationParentId: string;
+    }) => {
       if (!transferTarget) throw new Error("No file selected");
       return apiFetch<{ transfer: { id: string }; enqueued: boolean }>("/api/v1/transfers", {
         method: "POST",
         body: JSON.stringify({
           sourceConnectionId: transferTarget.connectionId,
-          destinationConnectionId: transferDestConnId,
+          destinationConnectionId: values.destinationConnectionId,
           sourceFileId: transferTarget.providerFileId,
-          destinationParentId: transferDestParentId.trim() || undefined,
-          destinationName: transferDestName.trim() || undefined,
+          destinationParentId: values.destinationParentId.trim() || undefined,
+          destinationName: values.destinationName.trim() || undefined,
           operation: transferOperation,
           idempotencyKey: `ui-${transferTarget.connectionId}-${transferTarget.providerFileId}-${Date.now()}`,
         }),
@@ -374,6 +394,18 @@ export function ExplorerView() {
       void queryClient.invalidateQueries({ queryKey: ["transfers"] });
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : "Transfer request failed"),
+  });
+
+  const transferForm = useForm({
+    defaultValues: {
+      destinationConnectionId: "",
+      destinationName: "",
+      destinationParentId: "",
+    },
+    onSubmit: async ({ value }) => {
+      if (!value.destinationConnectionId) return;
+      await transferMutation.mutateAsync(value);
+    },
   });
 
   function navigateToConnection(
@@ -534,9 +566,11 @@ export function ExplorerView() {
     setTransferTarget(file);
     setTransferOperation(op);
     const otherConn = connections.find((c) => c.id !== file.connectionId) ?? connections[0];
-    setTransferDestConnId(otherConn?.id ?? file.connectionId);
-    setTransferDestParentId("");
-    setTransferDestName(file.name);
+    transferForm.reset({
+      destinationConnectionId: otherConn?.id ?? file.connectionId,
+      destinationParentId: "",
+      destinationName: file.name,
+    });
   }
 
   const selectedItemsList = items.filter((item) => selectedIds.has(item.id));
@@ -564,7 +598,14 @@ export function ExplorerView() {
                 Upload
               </Button>
               {activeConnection?.capabilities?.supportsFolders !== false && (
-                <Button variant="outline" size="sm" onClick={() => setFolderDialogOpen(true)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    folderForm.reset({ name: "" });
+                    setFolderDialogOpen(true);
+                  }}
+                >
                   <FolderPlus className="size-4" />
                   New Folder
                 </Button>
@@ -921,7 +962,7 @@ export function ExplorerView() {
                           <DropdownMenuItem
                             onClick={() => {
                               setRenameTarget(file);
-                              setRenameValue(file.name);
+                              renameForm.reset({ name: file.name });
                             }}
                           >
                             <Pencil className="size-4" />
@@ -1102,20 +1143,32 @@ export function ExplorerView() {
           <form
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
-              if (newFolderName.trim()) createFolderMutation.mutate();
+              e.stopPropagation();
+              void folderForm.handleSubmit();
             }}
             className="space-y-4"
           >
-            <div className="space-y-1.5">
-              <Label htmlFor="folder-name">Folder name</Label>
-              <Input
-                id="folder-name"
-                value={newFolderName}
-                onChange={(e) => setNewFolderName(e.target.value)}
-                placeholder="Documents"
-                required
-              />
-            </div>
+            <folderForm.Field
+              name="name"
+              validators={{
+                onChange: ({ value }) => (!value.trim() ? "Folder name is required" : undefined),
+              }}
+            >
+              {(field) => (
+                <div className="space-y-1.5">
+                  <Label htmlFor="folder-name">Folder name</Label>
+                  <Input
+                    id="folder-name"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    placeholder="Documents"
+                    required
+                  />
+                  <FormFieldError meta={field.state.meta} />
+                </div>
+              )}
+            </folderForm.Field>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setFolderDialogOpen(false)}>
                 Cancel
@@ -1138,21 +1191,31 @@ export function ExplorerView() {
           <form
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
-              if (renameTarget && renameValue.trim()) {
-                renameMutation.mutate({ file: renameTarget, name: renameValue.trim() });
-              }
+              e.stopPropagation();
+              void renameForm.handleSubmit();
             }}
             className="space-y-4"
           >
-            <div className="space-y-1.5">
-              <Label htmlFor="rename-file">New name</Label>
-              <Input
-                id="rename-file"
-                value={renameValue}
-                onChange={(e) => setRenameValue(e.target.value)}
-                required
-              />
-            </div>
+            <renameForm.Field
+              name="name"
+              validators={{
+                onChange: ({ value }) => (!value.trim() ? "New name is required" : undefined),
+              }}
+            >
+              {(field) => (
+                <div className="space-y-1.5">
+                  <Label htmlFor="rename-file">New name</Label>
+                  <Input
+                    id="rename-file"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    required
+                  />
+                  <FormFieldError meta={field.state.meta} />
+                </div>
+              )}
+            </renameForm.Field>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setRenameTarget(null)}>
                 Cancel
@@ -1184,57 +1247,86 @@ export function ExplorerView() {
           <form
             onSubmit={(e: FormEvent) => {
               e.preventDefault();
-              transferMutation.mutate();
+              e.stopPropagation();
+              void transferForm.handleSubmit();
             }}
             className="space-y-4"
           >
-            <div className="space-y-1.5">
-              <Label>Destination storage</Label>
-              <Select
-                value={transferDestConnId}
-                onValueChange={(v) => setTransferDestConnId(String(v ?? ""))}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Choose destination" />
-                </SelectTrigger>
-                <SelectContent>
-                  {connections.map((conn) => (
-                    <SelectItem key={conn.id} value={conn.id}>
-                      {conn.name} ({getProviderLabel(conn.provider, conn.providerConfig?.preset)})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <transferForm.Field name="destinationConnectionId">
+              {(field) => (
+                <div className="space-y-1.5">
+                  <Label>Destination storage</Label>
+                  <Select
+                    value={field.state.value}
+                    onValueChange={(v) => field.handleChange(String(v ?? ""))}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue placeholder="Choose destination" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {connections.map((conn) => (
+                        <SelectItem key={conn.id} value={conn.id}>
+                          {conn.name} (
+                          {getProviderLabel(conn.provider, conn.providerConfig?.preset)})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </transferForm.Field>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="transfer-dest-name">Destination file name</Label>
-              <Input
-                id="transfer-dest-name"
-                value={transferDestName}
-                onChange={(e) => setTransferDestName(e.target.value)}
-                required
-              />
-            </div>
+            <transferForm.Field
+              name="destinationName"
+              validators={{
+                onChange: ({ value }) =>
+                  !value.trim() ? "Destination file name is required" : undefined,
+              }}
+            >
+              {(field) => (
+                <div className="space-y-1.5">
+                  <Label htmlFor="transfer-dest-name">Destination file name</Label>
+                  <Input
+                    id="transfer-dest-name"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    required
+                  />
+                  <FormFieldError meta={field.state.meta} />
+                </div>
+              )}
+            </transferForm.Field>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="transfer-dest-parent">Destination folder path / ID (optional)</Label>
-              <Input
-                id="transfer-dest-parent"
-                placeholder="Leave blank for root folder"
-                value={transferDestParentId}
-                onChange={(e) => setTransferDestParentId(e.target.value)}
-              />
-            </div>
+            <transferForm.Field name="destinationParentId">
+              {(field) => (
+                <div className="space-y-1.5">
+                  <Label htmlFor="transfer-dest-parent">
+                    Destination folder path / ID (optional)
+                  </Label>
+                  <Input
+                    id="transfer-dest-parent"
+                    placeholder="Leave blank for root folder"
+                    value={field.state.value}
+                    onBlur={field.handleBlur}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                  />
+                </div>
+              )}
+            </transferForm.Field>
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setTransferTarget(null)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={transferMutation.isPending || !transferDestConnId}>
-                {transferMutation.isPending && <Loader2 className="size-4 animate-spin" />}
-                Start {transferOperation}
-              </Button>
+              <transferForm.Subscribe selector={(s) => s.values.destinationConnectionId}>
+                {(destConnId) => (
+                  <Button type="submit" disabled={transferMutation.isPending || !destConnId}>
+                    {transferMutation.isPending && <Loader2 className="size-4 animate-spin" />}
+                    Start {transferOperation}
+                  </Button>
+                )}
+              </transferForm.Subscribe>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -12,6 +12,7 @@ import { buildPageMetadata } from "@/lib/seo/metadata";
 import { buildArticleJsonLd } from "@/lib/seo/structured-data";
 import { formatDate } from "@/lib/utils/format";
 import { getPublishedBlogPostBySlug } from "@/modules/blogs/blog.service";
+import Image from "next/image";
 
 export async function generateMetadata({
   params,
@@ -95,7 +96,7 @@ async function BlogPostDetailContent({ params }: { params: Promise<{ slug: strin
 
       {post.featuredImage && (
         <figure className="overflow-hidden rounded-xl border">
-          <img src={post.featuredImage} alt={post.title} className="h-auto w-full object-cover" />
+          <Image src={post.featuredImage} alt={post.title} className="h-auto w-full object-cover" />
         </figure>
       )}
 

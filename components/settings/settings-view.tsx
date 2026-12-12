@@ -1,5 +1,6 @@
 "use client";
 
+import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   KeyRound,
@@ -14,9 +15,10 @@ import {
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { OAuthProviderIcon } from "@/components/auth/oauth-provider-icon";
+import { FormFieldError } from "@/components/forms/field-error";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -60,6 +62,7 @@ import {
   getAuthProviderLabel,
   type PublicAuthOAuthProvider,
 } from "@/lib/auth/oauth-providers";
+import { isBetterAuthStorageProviderId } from "@/lib/auth/storage-oauth-providers";
 
 interface UserPreferences {
   defaultExplorerView: "grid" | "list";
@@ -110,18 +113,6 @@ export function SettingsView() {
   const errorDescriptionParam = searchParams.get("error_description");
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(() => resolveSettingsTab(tabParam));
-
-  const [displayName, setDisplayName] = useState("");
-  const [profileSaving, setProfileSaving] = useState(false);
-
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [passwordSaving, setPasswordSaving] = useState(false);
-
-  const [setupPassword, setSetupPassword] = useState("");
-  const [confirmSetupPassword, setConfirmSetupPassword] = useState("");
-  const [settingPassword, setSettingPassword] = useState(false);
-
   const [linkingProvider, setLinkingProvider] = useState<AuthOAuthProviderId | null>(null);
   const [unlinkTarget, setUnlinkTarget] = useState<LinkedAccountItem | null>(null);
   const [unlinking, setUnlinking] = useState(false);
@@ -159,11 +150,75 @@ export function SettingsView() {
     router.replace("/settings?tab=security");
   }, [linkedParam, errorParam, errorDescriptionParam, queryClient, router]);
 
+  const profileForm = useForm({
+    defaultValues: { name: "" },
+    onSubmit: async ({ value }) => {
+      const cleaned = value.name.trim();
+      if (!cleaned) return;
+      const res = await updateUser({ name: cleaned });
+      if (res.error) {
+        toast.error(res.error.message ?? "Failed to update profile");
+      } else {
+        toast.success("Profile updated");
+        router.refresh();
+      }
+    },
+  });
+
+  const changePasswordForm = useForm({
+    defaultValues: {
+      currentPassword: "",
+      newPassword: "",
+    },
+    onSubmit: async ({ value }) => {
+      const res = await changePassword({
+        currentPassword: value.currentPassword,
+        newPassword: value.newPassword,
+        revokeOtherSessions: true,
+      });
+      if (res.error) {
+        toast.error(res.error.message ?? "Failed to change password");
+      } else {
+        toast.success("Password updated and other sessions revoked");
+        changePasswordForm.reset();
+      }
+    },
+  });
+
+  const setPasswordForm = useForm({
+    defaultValues: {
+      newPassword: "",
+      confirmPassword: "",
+    },
+    onSubmit: async ({ value }) => {
+      if (value.newPassword.length < 8) {
+        toast.error("Password must be at least 8 characters long.");
+        return;
+      }
+      if (value.newPassword !== value.confirmPassword) {
+        toast.error("Passwords do not match.");
+        return;
+      }
+
+      try {
+        await apiFetch<{ status: boolean }>("/api/v1/account/set-password", {
+          method: "POST",
+          body: JSON.stringify({ newPassword: value.newPassword }),
+        });
+        toast.success("Password set. You can now sign in with email & password.");
+        setPasswordForm.reset();
+        await queryClient.invalidateQueries({ queryKey: ["auth-linked-accounts"] });
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Failed to set password");
+      }
+    },
+  });
+
   useEffect(() => {
     if (sessionData?.user?.name) {
-      setDisplayName(sessionData.user.name);
+      profileForm.reset({ name: sessionData.user.name });
     }
-  }, [sessionData?.user?.name]);
+  }, [sessionData?.user?.name, profileForm]);
 
   const prefsQuery = useQuery({
     queryKey: ["preferences"],
@@ -189,11 +244,12 @@ export function SettingsView() {
 
   const prefs = prefsQuery.data?.preferences;
   const accounts = accountsQuery.data ?? [];
+  const signInAccounts = accounts.filter((a) => !isBetterAuthStorageProviderId(a.providerId));
   const enabledOAuthProviders = oauthProvidersQuery.data?.providers ?? [];
 
-  const hasPassword = accounts.some((a) => a.providerId === "credential");
-  const linkedProviderIds = new Set(accounts.map((a) => a.providerId));
-  const canUnlink = accounts.length > 1;
+  const hasPassword = signInAccounts.some((a) => a.providerId === "credential");
+  const linkedProviderIds = new Set(signInAccounts.map((a) => a.providerId));
+  const canUnlink = signInAccounts.length > 1;
   const availableToLink = enabledOAuthProviders.filter((p) => !linkedProviderIds.has(p.id));
   const userInitials = getInitials(sessionData?.user?.name, sessionData?.user?.email);
 
@@ -214,72 +270,6 @@ export function SettingsView() {
       toast.error(err instanceof Error ? err.message : "Failed to save preferences"),
   });
 
-  async function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!displayName.trim()) return;
-    setProfileSaving(true);
-    try {
-      const res = await updateUser({ name: displayName.trim() });
-      if (res.error) {
-        toast.error(res.error.message ?? "Failed to update profile");
-      } else {
-        toast.success("Profile updated");
-        router.refresh();
-      }
-    } finally {
-      setProfileSaving(false);
-    }
-  }
-
-  async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPasswordSaving(true);
-    try {
-      const res = await changePassword({
-        currentPassword,
-        newPassword,
-        revokeOtherSessions: true,
-      });
-      if (res.error) {
-        toast.error(res.error.message ?? "Failed to change password");
-      } else {
-        toast.success("Password updated and other sessions revoked");
-        setCurrentPassword("");
-        setNewPassword("");
-      }
-    } finally {
-      setPasswordSaving(false);
-    }
-  }
-
-  async function handleSetPasswordSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (setupPassword.length < 8) {
-      toast.error("Password must be at least 8 characters long.");
-      return;
-    }
-    if (setupPassword !== confirmSetupPassword) {
-      toast.error("Passwords do not match.");
-      return;
-    }
-
-    setSettingPassword(true);
-    try {
-      await apiFetch<{ status: boolean }>("/api/v1/account/set-password", {
-        method: "POST",
-        body: JSON.stringify({ newPassword: setupPassword }),
-      });
-      toast.success("Password set. You can now sign in with email & password.");
-      setSetupPassword("");
-      setConfirmSetupPassword("");
-      await queryClient.invalidateQueries({ queryKey: ["auth-linked-accounts"] });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to set password");
-    } finally {
-      setSettingPassword(false);
-    }
-  }
-
   async function handleLinkProvider(provider: PublicAuthOAuthProvider) {
     setLinkingProvider(provider.id);
     try {
@@ -287,6 +277,7 @@ export function SettingsView() {
         provider: provider.id,
         callbackURL: `/settings?tab=security&linked=${provider.id}`,
         errorCallbackURL: "/settings?tab=security",
+        disableRedirect: true,
       });
       if (res.error) {
         const message =
@@ -295,7 +286,16 @@ export function SettingsView() {
           `Could not link ${provider.name}`;
         toast.error(message);
         setLinkingProvider(null);
+        return;
       }
+
+      if (res.data?.url) {
+        window.location.assign(res.data.url);
+        return;
+      }
+
+      toast.error(`Could not start linking for ${provider.name}.`);
+      setLinkingProvider(null);
     } catch {
       toast.error(`Unable to start linking for ${provider.name}. Please try again.`);
       setLinkingProvider(null);
@@ -358,7 +358,7 @@ export function SettingsView() {
   }
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="max-w-3xl space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="text-sm text-muted-foreground">
@@ -371,7 +371,7 @@ export function SettingsView() {
         onValueChange={(value) => setActiveTab(resolveSettingsTab(value))}
         className="space-y-4"
       >
-        <TabsList>
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
           <TabsTrigger value="profile">
             <User className="size-4" />
             Profile
@@ -413,31 +413,54 @@ export function SettingsView() {
                 </div>
               </div>
 
-              <form onSubmit={handleProfileSubmit} className="space-y-4 max-w-md">
-                <div className="space-y-1.5">
-                  <Label htmlFor="settings-name">Full name</Label>
-                  <Input
-                    id="settings-name"
-                    autoComplete="name"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="settings-email">Email address</Label>
-                  <Input
-                    id="settings-email"
-                    type="email"
-                    value={sessionData?.user?.email ?? ""}
-                    disabled
-                  />
-                </div>
-                <Button type="submit" disabled={profileSaving}>
-                  {profileSaving && <Loader2 className="size-4 animate-spin" />}
-                  Save profile
-                </Button>
-              </form>
+              <profileForm.Subscribe selector={(s) => s.isSubmitting}>
+                {(isSaving) => (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void profileForm.handleSubmit();
+                    }}
+                    className="max-w-md space-y-4"
+                  >
+                    <profileForm.Field
+                      name="name"
+                      validators={{
+                        onChange: ({ value }) =>
+                          !value.trim() ? "Full name is required" : undefined,
+                      }}
+                    >
+                      {(field) => (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="settings-name">Full name</Label>
+                          <Input
+                            id="settings-name"
+                            autoComplete="name"
+                            value={field.state.value}
+                            onBlur={field.handleBlur}
+                            onChange={(e) => field.handleChange(e.target.value)}
+                            required
+                          />
+                          <FormFieldError meta={field.state.meta} />
+                        </div>
+                      )}
+                    </profileForm.Field>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="settings-email">Email address</Label>
+                      <Input
+                        id="settings-email"
+                        type="email"
+                        value={sessionData?.user?.email ?? ""}
+                        disabled
+                      />
+                    </div>
+                    <Button type="submit" disabled={isSaving}>
+                      {isSaving && <Loader2 className="size-4 animate-spin" />}
+                      Save profile
+                    </Button>
+                  </form>
+                )}
+              </profileForm.Subscribe>
             </CardContent>
           </Card>
         </TabsContent>
@@ -450,7 +473,7 @@ export function SettingsView() {
                 Customize theme, default explorer view, and optional metadata synchronization.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-5 max-w-md">
+            <CardContent className="max-w-md space-y-5">
               <div className="space-y-1.5">
                 <Label>Color theme</Label>
                 <Select
@@ -545,15 +568,15 @@ export function SettingsView() {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {accounts.map((account) => {
+                  {signInAccounts.map((account) => {
                     const isCredential = account.providerId === "credential";
                     const label = getAuthProviderLabel(account.providerId);
                     return (
                       <div
                         key={account.id}
-                        className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5"
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex min-w-0 items-center gap-3">
                           <OAuthProviderIcon providerId={account.providerId} />
                           <div className="min-w-0">
                             <p className="truncate text-sm font-medium">{label}</p>
@@ -563,7 +586,7 @@ export function SettingsView() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex shrink-0 items-center gap-2">
                           <Badge variant={isCredential ? "secondary" : "outline"}>
                             {isCredential ? "Primary email/password" : "Connected"}
                           </Badge>
@@ -584,7 +607,7 @@ export function SettingsView() {
                     );
                   })}
 
-                  {!canUnlink && accounts.some((a) => a.providerId !== "credential") && (
+                  {!canUnlink && signInAccounts.some((a) => a.providerId !== "credential") && (
                     <p className="text-xs text-muted-foreground">
                       To unlink this sign-in method, set a password below or link another OAuth
                       provider first.
@@ -594,7 +617,7 @@ export function SettingsView() {
               )}
 
               {availableToLink.length > 0 && (
-                <div className="space-y-2 pt-2 border-t">
+                <div className="space-y-2 border-t pt-2">
                   <p className="text-xs font-medium text-muted-foreground">
                     Link another sign-in provider
                   </p>
@@ -647,75 +670,157 @@ export function SettingsView() {
               {accountsQuery.isLoading ? (
                 <Skeleton className="h-40 w-full max-w-md" />
               ) : hasPassword ? (
-                <form onSubmit={handlePasswordSubmit} className="space-y-4 max-w-md">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="current-password">Current password</Label>
-                    <Input
-                      id="current-password"
-                      type="password"
-                      autoComplete="current-password"
-                      value={currentPassword}
-                      onChange={(e) => setCurrentPassword(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="new-password">New password</Label>
-                    <Input
-                      id="new-password"
-                      type="password"
-                      autoComplete="new-password"
-                      minLength={8}
-                      maxLength={128}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <Button type="submit" disabled={passwordSaving}>
-                    {passwordSaving && <Loader2 className="size-4 animate-spin" />}
-                    Update password
-                  </Button>
-                </form>
+                <changePasswordForm.Subscribe selector={(s) => s.isSubmitting}>
+                  {(isSaving) => (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void changePasswordForm.handleSubmit();
+                      }}
+                      className="max-w-md space-y-4"
+                    >
+                      <changePasswordForm.Field
+                        name="currentPassword"
+                        validators={{
+                          onChange: ({ value }) =>
+                            !value ? "Current password is required" : undefined,
+                        }}
+                      >
+                        {(field) => (
+                          <div className="space-y-1.5">
+                            <Label htmlFor="current-password">Current password</Label>
+                            <Input
+                              id="current-password"
+                              type="password"
+                              autoComplete="current-password"
+                              value={field.state.value}
+                              onBlur={field.handleBlur}
+                              onChange={(e) => field.handleChange(e.target.value)}
+                              required
+                            />
+                            <FormFieldError meta={field.state.meta} />
+                          </div>
+                        )}
+                      </changePasswordForm.Field>
+                      <changePasswordForm.Field
+                        name="newPassword"
+                        validators={{
+                          onChange: ({ value }) => {
+                            if (value.length < 8) return "Password must be at least 8 characters";
+                            if (value.length > 128)
+                              return "Password must be 128 characters or fewer";
+                            return undefined;
+                          },
+                        }}
+                      >
+                        {(field) => (
+                          <div className="space-y-1.5">
+                            <Label htmlFor="new-password">New password</Label>
+                            <Input
+                              id="new-password"
+                              type="password"
+                              autoComplete="new-password"
+                              minLength={8}
+                              maxLength={128}
+                              value={field.state.value}
+                              onBlur={field.handleBlur}
+                              onChange={(e) => field.handleChange(e.target.value)}
+                              required
+                            />
+                            <FormFieldError meta={field.state.meta} />
+                          </div>
+                        )}
+                      </changePasswordForm.Field>
+                      <Button type="submit" disabled={isSaving}>
+                        {isSaving && <Loader2 className="size-4 animate-spin" />}
+                        Update password
+                      </Button>
+                    </form>
+                  )}
+                </changePasswordForm.Subscribe>
               ) : (
-                <form onSubmit={handleSetPasswordSubmit} className="space-y-4 max-w-md">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="setup-new-password">New password</Label>
-                    <Input
-                      id="setup-new-password"
-                      type="password"
-                      autoComplete="new-password"
-                      minLength={8}
-                      maxLength={128}
-                      placeholder="At least 8 characters"
-                      value={setupPassword}
-                      onChange={(e) => setSetupPassword(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="setup-confirm-password">Confirm password</Label>
-                    <Input
-                      id="setup-confirm-password"
-                      type="password"
-                      autoComplete="new-password"
-                      minLength={8}
-                      maxLength={128}
-                      placeholder="Re-enter password"
-                      value={confirmSetupPassword}
-                      onChange={(e) => setConfirmSetupPassword(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <Button type="submit" disabled={settingPassword}>
-                    {settingPassword ? (
-                      <Loader2 className="size-4 animate-spin" />
-                    ) : (
-                      <KeyRound className="size-4" />
-                    )}
-                    Set password
-                  </Button>
-                </form>
+                <setPasswordForm.Subscribe selector={(s) => s.isSubmitting}>
+                  {(isSaving) => (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        void setPasswordForm.handleSubmit();
+                      }}
+                      className="max-w-md space-y-4"
+                    >
+                      <setPasswordForm.Field
+                        name="newPassword"
+                        validators={{
+                          onChange: ({ value }) => {
+                            if (value.length < 8) return "Password must be at least 8 characters";
+                            if (value.length > 128)
+                              return "Password must be 128 characters or fewer";
+                            return undefined;
+                          },
+                        }}
+                      >
+                        {(field) => (
+                          <div className="space-y-1.5">
+                            <Label htmlFor="setup-new-password">New password</Label>
+                            <Input
+                              id="setup-new-password"
+                              type="password"
+                              autoComplete="new-password"
+                              minLength={8}
+                              maxLength={128}
+                              placeholder="At least 8 characters"
+                              value={field.state.value}
+                              onBlur={field.handleBlur}
+                              onChange={(e) => field.handleChange(e.target.value)}
+                              required
+                            />
+                            <FormFieldError meta={field.state.meta} />
+                          </div>
+                        )}
+                      </setPasswordForm.Field>
+                      <setPasswordForm.Field
+                        name="confirmPassword"
+                        validators={{
+                          onChangeListenTo: ["newPassword"],
+                          onChange: ({ value, fieldApi }) => {
+                            const pw = fieldApi.form.getFieldValue("newPassword");
+                            if (value && value !== pw) return "Passwords do not match";
+                            return undefined;
+                          },
+                        }}
+                      >
+                        {(field) => (
+                          <div className="space-y-1.5">
+                            <Label htmlFor="setup-confirm-password">Confirm password</Label>
+                            <Input
+                              id="setup-confirm-password"
+                              type="password"
+                              autoComplete="new-password"
+                              minLength={8}
+                              maxLength={128}
+                              placeholder="Re-enter password"
+                              value={field.state.value}
+                              onBlur={field.handleBlur}
+                              onChange={(e) => field.handleChange(e.target.value)}
+                              required
+                            />
+                            <FormFieldError meta={field.state.meta} />
+                          </div>
+                        )}
+                      </setPasswordForm.Field>
+                      <Button type="submit" disabled={isSaving}>
+                        {isSaving ? (
+                          <Loader2 className="size-4 animate-spin" />
+                        ) : (
+                          <KeyRound className="size-4" />
+                        )}
+                        Set password
+                      </Button>
+                    </form>
+                  )}
+                </setPasswordForm.Subscribe>
               )}
             </CardContent>
           </Card>

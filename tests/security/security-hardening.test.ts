@@ -3,6 +3,8 @@ import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import robots from "@/app/robots";
 import { getEnabledAuthOAuthProviders } from "@/lib/auth/oauth-config";
+import { buildBetterAuthStorageOAuthConfigs } from "@/lib/auth/storage-oauth";
+import { isBetterAuthStorageProviderId } from "@/lib/auth/storage-oauth-providers";
 import { assertAdminPermission } from "@/lib/authorization/tenant";
 import { verifyRazorpayWebhookSignature } from "@/lib/billing/adapters/razorpay.adapter";
 import { verifyStripeWebhookSignature } from "@/lib/billing/adapters/stripe.adapter";
@@ -346,5 +348,32 @@ describe("Security Hardening Verification Suite", () => {
     expect(serialized).not.toContain("super-secret");
     expect(serialized).not.toContain("custom-tenant-id");
     expect(serialized).not.toContain("github");
+  });
+
+  it("13. enforces PKCE, disableSignUp, and login isolation on Better Auth storage OAuth providers", () => {
+    const configs = buildBetterAuthStorageOAuthConfigs({
+      GOOGLE_CLIENT_ID: "g-id",
+      GOOGLE_CLIENT_SECRET: "g-secret",
+      DROPBOX_CLIENT_ID: "dbx-id",
+      DROPBOX_CLIENT_SECRET: "dbx-secret",
+      MICROSOFT_CLIENT_ID: "ms-id",
+      MICROSOFT_CLIENT_SECRET: "ms-secret",
+      BOX_CLIENT_ID: "box-id",
+      BOX_CLIENT_SECRET: "box-secret",
+      CLOUDFLARE_CLIENT_ID: "cf-id",
+      CLOUDFLARE_CLIENT_SECRET: "cf-secret",
+    });
+
+    expect(configs).toHaveLength(5);
+    for (const cfg of configs) {
+      expect(cfg.pkce).toBe(true);
+      expect(cfg.disableSignUp).toBe(true);
+      expect(isBetterAuthStorageProviderId(cfg.providerId)).toBe(true);
+    }
+
+    expect(isBetterAuthStorageProviderId("google")).toBe(false);
+    expect(isBetterAuthStorageProviderId("github")).toBe(false);
+    expect(isBetterAuthStorageProviderId("microsoft")).toBe(false);
+    expect(isBetterAuthStorageProviderId("cloudflare")).toBe(false);
   });
 });

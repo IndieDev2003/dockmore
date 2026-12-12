@@ -22,6 +22,11 @@ export interface DockMoreSocialProvidersConfig {
     tenantId: string;
     prompt: "select_account";
   };
+  cloudflare?: {
+    clientId: string;
+    clientSecret: string;
+    tokenEndpointAuth: { method: "client_secret_basic" };
+  };
 }
 
 function readTrimmed(env: OAuthEnvSource, key: string): string | undefined {
@@ -70,6 +75,18 @@ function resolveMicrosoftCredentials(env: OAuthEnvSource) {
   return { clientId, clientSecret, tenantId };
 }
 
+function resolveCloudflareCredentials(env: OAuthEnvSource) {
+  const clientId =
+    readTrimmed(env, "AUTH_CLOUDFLARE_CLIENT_ID") ?? readTrimmed(env, "CLOUDFLARE_CLIENT_ID");
+  const clientSecret =
+    readTrimmed(env, "AUTH_CLOUDFLARE_CLIENT_SECRET") ??
+    readTrimmed(env, "CLOUDFLARE_CLIENT_SECRET");
+  if (!clientId || !clientSecret) {
+    return null;
+  }
+  return { clientId, clientSecret };
+}
+
 export function buildBetterAuthSocialProviders(
   env: OAuthEnvSource = process.env,
 ): DockMoreSocialProvidersConfig & NonNullable<BetterAuthOptions["socialProviders"]> {
@@ -102,6 +119,15 @@ export function buildBetterAuthSocialProviders(
     };
   }
 
+  const cloudflareCreds = resolveCloudflareCredentials(env);
+  if (cloudflareCreds) {
+    socialProviders.cloudflare = {
+      clientId: cloudflareCreds.clientId,
+      clientSecret: cloudflareCreds.clientSecret,
+      tokenEndpointAuth: { method: "client_secret_basic" },
+    };
+  }
+
   return socialProviders;
 }
 
@@ -118,6 +144,9 @@ export function getEnabledAuthOAuthProviders(
   }
   if (resolveMicrosoftCredentials(env)) {
     enabled.push({ id: "microsoft", name: AUTH_OAUTH_PROVIDER_LABELS.microsoft });
+  }
+  if (resolveCloudflareCredentials(env)) {
+    enabled.push({ id: "cloudflare", name: AUTH_OAUTH_PROVIDER_LABELS.cloudflare });
   }
 
   return enabled;

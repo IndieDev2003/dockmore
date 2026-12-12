@@ -15,6 +15,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { apiFetch } from "@/lib/api/client";
 import { formatBytes, getPreviewKind } from "@/lib/utils/format";
+// import Image from "next/image";
 
 export interface PreviewTargetFile {
   connectionId: string;
