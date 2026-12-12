@@ -13,7 +13,24 @@ export function getConfiguredBillingProviderName(): BillingProviderName {
   if (configured === "razorpay") {
     return "razorpay";
   }
+  if (configured === "stripe") {
+    return "stripe";
+  }
+  if (!adapters.stripe.isConfigured() && adapters.razorpay.isConfigured()) {
+    return "razorpay";
+  }
   return "stripe";
+}
+
+export function getConfiguredBillingProviders(): BillingProviderName[] {
+  const result: BillingProviderName[] = [];
+  if (adapters.stripe.isConfigured()) {
+    result.push("stripe");
+  }
+  if (adapters.razorpay.isConfigured()) {
+    result.push("razorpay");
+  }
+  return result;
 }
 
 export function getBillingProviderAdapter(name?: string): BillingProvider {

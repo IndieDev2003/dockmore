@@ -38,7 +38,20 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PlanDefinition } from "@/config/plans";
 import { apiFetch } from "@/lib/api/client";
+import { startWorkspaceCheckout } from "@/lib/billing/client/checkout";
 import { formatBytes, formatDateTime } from "@/lib/utils/format";
+
+function formatPlanPrice(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency: currency || "USD",
+      maximumFractionDigits: Number.isInteger(amount) ? 0 : 2,
+    }).format(amount);
+  } catch {
+    return `$${amount}`;
+  }
+}
 
 interface SubscriptionDetailsResponse {
   subscription: {
@@ -90,6 +103,11 @@ export function BillingView() {
   const searchParams = useSearchParams();
   const [interval, setInterval] = useState<"monthly" | "yearly">("monthly");
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [activePlanCode, setActivePlanCode] = useState<"pro" | "power" | null>(null);
+
+  const requestedPlanParam = searchParams.get("plan");
+  const requestedPlan =
+    requestedPlanParam === "pro" || requestedPlanParam === "power" ? requestedPlanParam : null;
 
   useEffect(() => {
     const checkout = searchParams.get("checkout");
@@ -119,16 +137,32 @@ export function BillingView() {
   });
 
   const checkoutMutation = useMutation({
-    mutationFn: (planCode: "pro" | "power") =>
-      apiFetch<{ checkoutUrl: string }>("/api/v1/billing/checkout", {
-        method: "POST",
-        body: JSON.stringify({ planCode, billingInterval: interval }),
-      }),
+    mutationFn: async (planCode: "pro" | "power") => {
+      setActivePlanCode(planCode);
+      return startWorkspaceCheckout({
+        planCode,
+        billingInterval: interval,
+      });
+    },
     onSuccess: (res) => {
-      window.location.href = res.checkoutUrl;
+      if (res.status === "verified") {
+        toast.success("Subscription verified and activated! Your new plan allowances are active.");
+        void queryClient.invalidateQueries({ queryKey: ["billing-subscription"] });
+        void queryClient.invalidateQueries({ queryKey: ["billing-payments"] });
+        void queryClient.invalidateQueries({ queryKey: ["billing-invoices"] });
+      } else if (res.status === "dismissed") {
+        toast.info("Checkout was cancelled. Your current plan remains unchanged.");
+      } else if (res.status === "failed") {
+        toast.error(
+          res.reason || "Payment failed. Please try again or use another payment method.",
+        );
+      }
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : "Unable to start checkout");
+    },
+    onSettled: () => {
+      setActivePlanCode(null);
     },
   });
 
@@ -228,7 +262,7 @@ export function BillingView() {
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {subscription.billingProvider && (
+            {subscription.billingProvider === "stripe" && (
               <Button
                 variant="outline"
                 size="sm"
@@ -279,18 +313,33 @@ export function BillingView() {
         <div className="grid gap-4 md:grid-cols-3">
           {availablePlans.map((p) => {
             const isCurrent = subscription.effectivePlanCode === p.code;
+            const isSelected = !isCurrent && requestedPlan === p.code;
+            const isCheckoutLoading = checkoutMutation.isPending && activePlanCode === p.code;
             const price = interval === "yearly" ? p.yearlyPrice : p.monthlyPrice;
 
             return (
-              <Card key={p.code} className={isCurrent ? "border-primary" : undefined}>
+              <Card
+                key={p.code}
+                className={
+                  isCurrent
+                    ? "border-primary"
+                    : isSelected
+                      ? "border-primary/70 ring-1 ring-primary/30"
+                      : undefined
+                }
+              >
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-base">{p.name}</CardTitle>
-                    {isCurrent && <Badge>Current</Badge>}
+                    {isCurrent ? (
+                      <Badge>Current</Badge>
+                    ) : isSelected ? (
+                      <Badge variant="outline">Selected</Badge>
+                    ) : null}
                   </div>
                   <CardDescription>{p.description}</CardDescription>
                   <p className="pt-2 text-2xl font-bold">
-                    ${price}
+                    {formatPlanPrice(price, p.currency)}
                     <span className="text-xs font-normal text-muted-foreground">
                       /{interval === "yearly" ? "year" : "month"}
                     </span>
@@ -338,9 +387,7 @@ export function BillingView() {
                         disabled={!billingConfigured || checkoutMutation.isPending}
                         onClick={() => checkoutMutation.mutate(p.code as "pro" | "power")}
                       >
-                        {checkoutMutation.isPending && (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        )}
+                        {isCheckoutLoading && <Loader2 className="size-3.5 animate-spin" />}
                         Upgrade to {p.name}
                       </Button>
                     )}

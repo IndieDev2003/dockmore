@@ -4,7 +4,7 @@ import { type BillingInterval, getDefaultPlan, type PlanCode } from "@/config/pl
 import type { BillingProviderName, VerifiedWebhook } from "@/lib/billing/contracts";
 import { getBillingProviderAdapter } from "@/lib/billing/registry";
 import { connectDB } from "@/lib/db/mongoose";
-import { ConflictError, ValidationError } from "@/lib/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { BillingWebhookEventModel } from "@/models/billing-webhook-event.model";
 import { InvoiceModel } from "@/models/invoice.model";
@@ -159,6 +159,8 @@ export async function createCheckoutSessionForWorkspace(params: {
 
   const successUrl = `${params.returnUrl}?checkout=pending`;
   const cancelUrl = `${params.returnUrl}?checkout=cancelled`;
+  const reusableCustomerId =
+    sub?.billingProvider === adapter.provider ? sub.providerCustomerId : undefined;
 
   const result = await adapter.createCheckoutSession({
     userId: params.userId,
@@ -166,19 +168,216 @@ export async function createCheckoutSessionForWorkspace(params: {
     email: params.email,
     name: params.name,
     planCode: params.planCode,
+    planName: plan.name,
     billingInterval: params.billingInterval,
-    providerCustomerId: sub?.providerCustomerId,
+    providerCustomerId: reusableCustomerId,
     successUrl,
     cancelUrl,
   });
 
-  if (sub && result.providerCustomerId && !sub.providerCustomerId) {
+  if (
+    sub &&
+    result.providerCustomerId &&
+    (!sub.providerCustomerId ||
+      (sub.planCode === "free" && sub.billingProvider !== result.provider))
+  ) {
     sub.providerCustomerId = result.providerCustomerId;
     sub.billingProvider = result.provider;
     await sub.save();
   }
 
   return result;
+}
+
+async function applyVerifiedBillingEvent(
+  sub: SubscriptionDocument,
+  verified: VerifiedWebhook,
+  activityAction: string,
+): Promise<void> {
+  const transition = applyBillingEventTransition(sub, verified);
+  const previousPlan = sub.planCode;
+  const previousStatus = sub.status;
+
+  sub.planCode = transition.planCode;
+  sub.status = transition.status;
+  sub.billingProvider = transition.billingProvider;
+  sub.providerCustomerId = transition.providerCustomerId;
+  sub.providerSubscriptionId = transition.providerSubscriptionId;
+  sub.billingInterval = transition.billingInterval;
+  sub.currentPeriodStart = transition.currentPeriodStart;
+  sub.currentPeriodEnd = transition.currentPeriodEnd;
+  sub.cancelAtPeriodEnd = transition.cancelAtPeriodEnd;
+  sub.gracePeriodEndsAt = transition.gracePeriodEndsAt;
+  if (verified.payment?.currency) {
+    sub.currency = verified.payment.currency;
+  }
+  if (sub.planCode !== previousPlan) {
+    const targetPlan = await getPlanByCode(sub.planCode);
+    sub.planVersion = targetPlan.version;
+  }
+  await sub.save();
+
+  if (verified.payment) {
+    await PaymentModel.updateOne(
+      {
+        provider: verified.provider,
+        providerPaymentId: verified.payment.providerPaymentId,
+      },
+      {
+        $set: {
+          ownerId: sub.ownerId,
+          workspaceId: sub.workspaceId,
+          providerOrderId: verified.payment.providerOrderId ?? null,
+          amount: verified.payment.amount,
+          currency: verified.payment.currency,
+          status: verified.payment.status,
+          description: verified.payment.description,
+          paidAt: verified.payment.paidAt ?? null,
+        },
+      },
+      { upsert: true },
+    );
+  }
+
+  if (verified.invoice) {
+    await InvoiceModel.updateOne(
+      {
+        provider: verified.provider,
+        providerInvoiceId: verified.invoice.providerInvoiceId,
+      },
+      {
+        $set: {
+          ownerId: sub.ownerId,
+          workspaceId: sub.workspaceId,
+          invoiceNumber: verified.invoice.invoiceNumber ?? null,
+          amount: verified.invoice.amount,
+          currency: verified.invoice.currency,
+          status: verified.invoice.status,
+          hostedInvoiceUrl: verified.invoice.hostedInvoiceUrl ?? null,
+          pdfUrl: verified.invoice.pdfUrl ?? null,
+          issuedAt: verified.invoice.issuedAt,
+        },
+      },
+      { upsert: true },
+    );
+  }
+
+  if (verified.eventType === "subscription.activated" && previousPlan !== sub.planCode) {
+    await createNotification({
+      ownerId: sub.ownerId,
+      workspaceId: sub.workspaceId,
+      type: "subscription_activated",
+      title: `Upgraded to ${sub.planCode.toUpperCase()} plan`,
+      message:
+        "Your subscription payment has been verified and your new plan allowances are active.",
+      severity: "success",
+      actionUrl: "/billing",
+      sendEmail: true,
+    }).catch(() => undefined);
+  } else if (
+    verified.eventType === "subscription.payment_failed" &&
+    previousStatus !== "past_due"
+  ) {
+    await createNotification({
+      ownerId: sub.ownerId,
+      workspaceId: sub.workspaceId,
+      type: "payment_failed",
+      title: "Subscription payment failed",
+      message: `Please update your payment method before ${sub.gracePeriodEndsAt?.toISOString().slice(0, 10) ?? "grace period end"} to keep paid features active. Your files and connections remain safe.`,
+      severity: "error",
+      actionUrl: "/billing",
+      sendEmail: true,
+    }).catch(() => undefined);
+  }
+
+  await recordActivity({
+    userId: sub.ownerId,
+    workspaceId: sub.workspaceId,
+    action: activityAction,
+    resourceType: "billing",
+    resourceId: sub._id.toString(),
+    status: "success",
+    details: { provider: verified.provider, rawEventType: verified.rawEventType },
+  });
+}
+
+export async function verifyCheckoutPaymentForWorkspace(params: {
+  userId: string;
+  workspaceId: mongoose.Types.ObjectId;
+  provider?: BillingProviderName;
+  paymentId: string;
+  subscriptionId: string;
+  signature: string;
+}) {
+  await connectDB();
+  const adapter = getBillingProviderAdapter(params.provider);
+  if (!adapter.verifyCheckoutPayment) {
+    throw new ValidationError(
+      `Direct checkout verification is not supported for billing provider "${adapter.provider}"`,
+      undefined,
+      "UNSUPPORTED_OPERATION",
+    );
+  }
+
+  const { event } = await adapter.verifyCheckoutPayment({
+    workspaceId: params.workspaceId.toString(),
+    userId: params.userId,
+    paymentId: params.paymentId,
+    subscriptionId: params.subscriptionId,
+    signature: params.signature,
+  });
+
+  const payloadHash = crypto
+    .createHash("sha256")
+    .update(
+      JSON.stringify({
+        provider: event.provider,
+        subscriptionId: params.subscriptionId,
+        paymentId: params.paymentId,
+      }),
+      "utf8",
+    )
+    .digest("hex");
+
+  let duplicate = false;
+  try {
+    await BillingWebhookEventModel.create({
+      provider: event.provider,
+      eventId: event.eventId,
+      eventType: event.rawEventType,
+      status: "processed",
+      payloadHash,
+      processedAt: new Date(),
+    });
+  } catch (error) {
+    const code = (error as { code?: number })?.code;
+    if (code === 11000) {
+      duplicate = true;
+    } else {
+      throw new ConflictError("Could not persist billing verification event");
+    }
+  }
+
+  const sub = await SubscriptionModel.findOne({ workspaceId: params.workspaceId });
+  if (!sub) {
+    throw new NotFoundError("Workspace subscription not found");
+  }
+
+  if (!duplicate) {
+    await applyVerifiedBillingEvent(sub, event, "billing.checkout.verified");
+  }
+
+  return {
+    verified: true as const,
+    duplicate,
+    subscription: {
+      planCode: sub.planCode,
+      status: sub.status,
+      billingProvider: sub.billingProvider,
+      billingInterval: sub.billingInterval,
+      currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null,
+    },
+  };
 }
 
 export async function createBillingPortalForWorkspace(params: {
@@ -367,104 +566,7 @@ export async function handleBillingWebhook(params: {
     return { received: true, duplicate: false, eventType: verified.rawEventType };
   }
 
-  const transition = applyBillingEventTransition(sub, verified);
-  const previousPlan = sub.planCode;
-  const previousStatus = sub.status;
-
-  sub.planCode = transition.planCode;
-  sub.status = transition.status;
-  sub.billingProvider = transition.billingProvider;
-  sub.providerCustomerId = transition.providerCustomerId;
-  sub.providerSubscriptionId = transition.providerSubscriptionId;
-  sub.billingInterval = transition.billingInterval;
-  sub.currentPeriodStart = transition.currentPeriodStart;
-  sub.currentPeriodEnd = transition.currentPeriodEnd;
-  sub.cancelAtPeriodEnd = transition.cancelAtPeriodEnd;
-  sub.gracePeriodEndsAt = transition.gracePeriodEndsAt;
-  await sub.save();
-
-  if (verified.payment) {
-    await PaymentModel.updateOne(
-      {
-        provider: verified.provider,
-        providerPaymentId: verified.payment.providerPaymentId,
-      },
-      {
-        $set: {
-          ownerId: sub.ownerId,
-          workspaceId: sub.workspaceId,
-          providerOrderId: verified.payment.providerOrderId ?? null,
-          amount: verified.payment.amount,
-          currency: verified.payment.currency,
-          status: verified.payment.status,
-          description: verified.payment.description,
-          paidAt: verified.payment.paidAt ?? null,
-        },
-      },
-      { upsert: true },
-    );
-  }
-
-  if (verified.invoice) {
-    await InvoiceModel.updateOne(
-      {
-        provider: verified.provider,
-        providerInvoiceId: verified.invoice.providerInvoiceId,
-      },
-      {
-        $set: {
-          ownerId: sub.ownerId,
-          workspaceId: sub.workspaceId,
-          invoiceNumber: verified.invoice.invoiceNumber ?? null,
-          amount: verified.invoice.amount,
-          currency: verified.invoice.currency,
-          status: verified.invoice.status,
-          hostedInvoiceUrl: verified.invoice.hostedInvoiceUrl ?? null,
-          pdfUrl: verified.invoice.pdfUrl ?? null,
-          issuedAt: verified.invoice.issuedAt,
-        },
-      },
-      { upsert: true },
-    );
-  }
-
-  if (verified.eventType === "subscription.activated" && previousPlan !== sub.planCode) {
-    await createNotification({
-      ownerId: sub.ownerId,
-      workspaceId: sub.workspaceId,
-      type: "subscription_activated",
-      title: `Upgraded to ${sub.planCode.toUpperCase()} plan`,
-      message:
-        "Your subscription payment has been verified and your new plan allowances are active.",
-      severity: "success",
-      actionUrl: "/billing",
-      sendEmail: true,
-    }).catch(() => undefined);
-  } else if (
-    verified.eventType === "subscription.payment_failed" &&
-    previousStatus !== "past_due"
-  ) {
-    await createNotification({
-      ownerId: sub.ownerId,
-      workspaceId: sub.workspaceId,
-      type: "payment_failed",
-      title: "Subscription payment failed",
-      message: `Please update your payment method before ${sub.gracePeriodEndsAt?.toISOString().slice(0, 10) ?? "grace period end"} to keep paid features active. Your files and connections remain safe.`,
-      severity: "error",
-      actionUrl: "/billing",
-      sendEmail: true,
-    }).catch(() => undefined);
-  }
-
-  await recordActivity({
-    userId: sub.ownerId,
-    workspaceId: sub.workspaceId,
-    action: `billing.webhook.${verified.eventType}`,
-    resourceType: "billing",
-    resourceId: sub._id.toString(),
-    status: "success",
-    details: { provider: verified.provider, rawEventType: verified.rawEventType },
-  });
+  await applyVerifiedBillingEvent(sub, verified, `billing.webhook.${verified.eventType}`);
 
   return { received: true, duplicate: false, eventType: verified.rawEventType };
 }

@@ -34,6 +34,7 @@ export async function POST(request: Request) {
 
     return apiOk(session);
   } catch (error) {
+    console.log("Error in billing checkout route:", error);
     return handleApiError(error);
   }
 }

@@ -197,6 +197,7 @@ export class StripeBillingAdapter implements BillingProvider {
 
     return {
       provider: "stripe",
+      mode: "redirect",
       checkoutSessionId: session.id,
       checkoutUrl: session.url,
       providerCustomerId: customerId,

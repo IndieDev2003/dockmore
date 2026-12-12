@@ -6,7 +6,11 @@ import { getEnabledAuthOAuthProviders } from "@/lib/auth/oauth-config";
 import { buildBetterAuthStorageOAuthConfigs } from "@/lib/auth/storage-oauth";
 import { isBetterAuthStorageProviderId } from "@/lib/auth/storage-oauth-providers";
 import { assertAdminPermission } from "@/lib/authorization/tenant";
-import { verifyRazorpayWebhookSignature } from "@/lib/billing/adapters/razorpay.adapter";
+import {
+  RazorpayBillingAdapter,
+  verifyRazorpaySubscriptionSignature,
+  verifyRazorpayWebhookSignature,
+} from "@/lib/billing/adapters/razorpay.adapter";
 import { verifyStripeWebhookSignature } from "@/lib/billing/adapters/stripe.adapter";
 import { decryptCredentials, encryptCredentials } from "@/lib/crypto/encryption";
 import { logger } from "@/lib/logger";
@@ -174,7 +178,7 @@ describe("Security Hardening Verification Suite", () => {
     }
   });
 
-  it("7. rejects forged or replayed Stripe & Razorpay webhook signatures", () => {
+  it("7. rejects forged or replayed Stripe & Razorpay webhook signatures and checkout secrets", async () => {
     const stripeSecret = "whsec_security_test";
     const payload = JSON.stringify({ id: "evt_replay" });
     const oldTs = 1_700_000_000;
@@ -195,6 +199,71 @@ describe("Security Hardening Verification Suite", () => {
     expect(() =>
       verifyRazorpayWebhookSignature(payload, "deadbeef".repeat(8), "rzp_secret"),
     ).toThrow(/Invalid Razorpay webhook signature/i);
+
+    const reversedPaymentSig = crypto
+      .createHmac("sha256", "rzp_key_secret_top_secret")
+      .update("sub_123|pay_456", "utf8")
+      .digest("hex");
+
+    expect(() =>
+      verifyRazorpaySubscriptionSignature({
+        paymentId: "pay_456",
+        subscriptionId: "sub_123",
+        signature: reversedPaymentSig,
+        keySecret: "rzp_key_secret_top_secret",
+      }),
+    ).toThrow(/Invalid Razorpay payment signature/i);
+
+    process.env.RAZORPAY_KEY_ID = "rzp_test_pub";
+    process.env.RAZORPAY_KEY_SECRET = "rzp_key_secret_top_secret";
+    process.env.RAZORPAY_WEBHOOK_SECRET = "rzp_webhook_secret_top_secret";
+    process.env.RAZORPAY_PLAN_PRO_MONTHLY = "plan_pro_mo";
+
+    const adapter = new RazorpayBillingAdapter(() => ({
+      customers: {
+        create: vi.fn(async () => ({ id: "cust_sec_1", entity: "customer", created_at: 1 })),
+        all: vi.fn(async () => ({ entity: "collection", count: 0, items: [] })),
+      },
+      subscriptions: {
+        create: vi.fn(async () => ({
+          id: "sub_sec_1",
+          entity: "subscription",
+          plan_id: "plan_pro_mo",
+          total_count: 120,
+          status: "created" as const,
+          short_url: "https://rzp.io/i/sec",
+          charge_at: 1,
+          start_at: 1,
+          end_at: 2,
+          auth_attempts: 0,
+          paid_count: 0,
+          created_at: 1,
+          has_scheduled_changes: false,
+          source: "api",
+          remaining_count: "120",
+          customer_id: "cust_sec_1",
+          payment_method: null,
+        })),
+        fetch: vi.fn(),
+        cancel: vi.fn(),
+      },
+      payments: { fetch: vi.fn() },
+    }));
+
+    const checkoutResult = await adapter.createCheckoutSession({
+      userId: "user_1",
+      workspaceId: "ws_1",
+      email: "sec@example.com",
+      name: "Sec User",
+      planCode: "pro",
+      billingInterval: "monthly",
+      successUrl: "https://dockmore.example/billing?checkout=pending",
+      cancelUrl: "https://dockmore.example/billing?checkout=cancelled",
+    });
+
+    const serializedCheckout = JSON.stringify(checkoutResult);
+    expect(serializedCheckout).not.toContain("rzp_key_secret_top_secret");
+    expect(serializedCheckout).not.toContain("rzp_webhook_secret_top_secret");
   });
 
   it("8. enforces move verification before source deletion and rate limits burst calls", async () => {

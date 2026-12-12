@@ -2,6 +2,24 @@ import type { BillingInterval, PlanCode } from "@/config/plans";
 
 export type BillingProviderName = "stripe" | "razorpay";
 
+export type CheckoutFlowMode = "redirect" | "razorpay_checkout";
+
+export interface RazorpayCheckoutClientConfig {
+  keyId: string;
+  subscriptionId: string;
+  name: string;
+  description: string;
+  prefill: {
+    name: string;
+    email: string;
+  };
+  notes: {
+    workspaceId: string;
+    planCode: Exclude<PlanCode, "free">;
+    billingInterval: BillingInterval;
+  };
+}
+
 export interface CreateCustomerInput {
   userId: string;
   workspaceId: string;
@@ -19,6 +37,7 @@ export interface CheckoutInput {
   email: string;
   name: string;
   planCode: Exclude<PlanCode, "free">;
+  planName?: string;
   billingInterval: BillingInterval;
   providerCustomerId?: string | null;
   successUrl: string;
@@ -27,9 +46,24 @@ export interface CheckoutInput {
 
 export interface CheckoutResult {
   provider: BillingProviderName;
+  mode: CheckoutFlowMode;
   checkoutSessionId: string;
   checkoutUrl: string;
   providerCustomerId?: string;
+  razorpay?: RazorpayCheckoutClientConfig;
+}
+
+export interface VerifyCheckoutPaymentInput {
+  workspaceId: string;
+  userId: string;
+  paymentId: string;
+  subscriptionId: string;
+  signature: string;
+}
+
+export interface VerifyCheckoutPaymentResult {
+  verified: true;
+  event: VerifiedWebhook;
 }
 
 export interface PortalInput {
@@ -103,6 +137,7 @@ export interface BillingProvider {
   isConfigured(): boolean;
   createCustomer(input: CreateCustomerInput): Promise<CustomerResult>;
   createCheckoutSession(input: CheckoutInput): Promise<CheckoutResult>;
+  verifyCheckoutPayment?(input: VerifyCheckoutPaymentInput): Promise<VerifyCheckoutPaymentResult>;
   createPortalSession(input: PortalInput): Promise<PortalResult>;
   cancelSubscription(input: CancelSubscriptionInput): Promise<void>;
   verifyWebhook(input: WebhookInput): Promise<VerifiedWebhook>;
