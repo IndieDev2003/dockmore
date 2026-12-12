@@ -29,7 +29,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTheme } from "next-themes";
 import { type ReactNode, Suspense, useState } from "react";
 import { toast } from "sonner";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -63,6 +63,7 @@ export interface ShellUser {
   id: string;
   name: string;
   email: string;
+  image?: string | null;
   role: UserRole;
   workspaceName: string;
   planCode: string;
@@ -505,6 +506,7 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
                 render={
                   <Button variant="ghost" size="sm" className="gap-2 pl-1.5 pr-2">
                     <Avatar size="sm">
+                      {user.image ? <AvatarImage src={user.image} alt={user.name} /> : null}
                       <AvatarFallback>{initials || "U"}</AvatarFallback>
                     </Avatar>
                     <span className="hidden max-w-32 truncate text-sm font-medium sm:inline">

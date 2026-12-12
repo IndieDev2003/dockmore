@@ -44,6 +44,7 @@ async function AuthenticatedDashboardBoundary({ children }: { children: ReactNod
         id: ctx.user.id,
         name: ctx.user.name,
         email: ctx.user.email,
+        image: ctx.user.image ?? null,
         role: ctx.profile.role,
         workspaceName: ctx.workspace.name,
         planCode: entitlements.subscription.effectivePlanCode,

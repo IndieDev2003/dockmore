@@ -2,9 +2,10 @@
 
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { type FormEvent, Suspense, useState } from "react";
 import { toast } from "sonner";
+import { SocialAuthButtons } from "@/components/auth/social-auth-buttons";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -16,15 +17,25 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { signIn } from "@/lib/auth/auth-client";
+import { formatAuthOAuthError } from "@/lib/auth/oauth-providers";
 
-export default function LoginPage() {
+function LoginFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const oauthError = formatAuthOAuthError(
+    searchParams.get("error"),
+    searchParams.get("error_description"),
+  );
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const displayedError = error ?? oauthError;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,16 +73,28 @@ export default function LoginPage() {
         <CardTitle className="text-xl">Sign in to DockMore</CardTitle>
         <CardDescription>Access your connected cloud storage workspace.</CardDescription>
       </CardHeader>
-      <form onSubmit={handleSubmit} noValidate={false}>
+      <form
+        onSubmit={handleSubmit}
+        noValidate={false}
+        className="flex flex-col gap-(--card-spacing)"
+      >
         <CardContent className="space-y-4">
-          {error && (
+          {displayedError && (
             <div
               role="alert"
               className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
             >
-              {error}
+              {displayedError}
             </div>
           )}
+
+          <SocialAuthButtons
+            mode="signin"
+            disabled={submitting}
+            callbackURL="/dashboard"
+            errorCallbackURL="/login"
+            onError={(message) => setError(message)}
+          />
 
           <div className="space-y-2">
             <Label htmlFor="login-email">Email address</Label>
@@ -145,5 +168,13 @@ export default function LoginPage() {
         </CardFooter>
       </form>
     </Card>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
+      <LoginFormContent />
+    </Suspense>
   );
 }

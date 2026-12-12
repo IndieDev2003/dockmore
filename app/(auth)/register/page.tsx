@@ -2,9 +2,10 @@
 
 import { Eye, EyeOff, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { type FormEvent, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { type FormEvent, Suspense, useState } from "react";
 import { toast } from "sonner";
+import { SocialAuthButtons } from "@/components/auth/social-auth-buttons";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -16,16 +17,26 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { signUp } from "@/lib/auth/auth-client";
+import { formatAuthOAuthError } from "@/lib/auth/oauth-providers";
 
-export default function RegisterPage() {
+function RegisterFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const oauthError = formatAuthOAuthError(
+    searchParams.get("error"),
+    searchParams.get("error_description"),
+  );
+
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const displayedError = error ?? oauthError;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -71,16 +82,24 @@ export default function RegisterPage() {
           Connect your cloud storage providers and manage everything in one place.
         </CardDescription>
       </CardHeader>
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-(--card-spacing)">
         <CardContent className="space-y-4">
-          {error && (
+          {displayedError && (
             <div
               role="alert"
               className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
             >
-              {error}
+              {displayedError}
             </div>
           )}
+
+          <SocialAuthButtons
+            mode="signup"
+            disabled={submitting}
+            callbackURL="/dashboard"
+            errorCallbackURL="/register"
+            onError={(message) => setError(message)}
+          />
 
           <div className="space-y-2">
             <Label htmlFor="register-name">Full name</Label>
@@ -169,5 +188,13 @@ export default function RegisterPage() {
         </CardFooter>
       </form>
     </Card>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <Suspense fallback={<Skeleton className="h-96 w-full rounded-xl" />}>
+      <RegisterFormContent />
+    </Suspense>
   );
 }

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import robots from "@/app/robots";
+import { getEnabledAuthOAuthProviders } from "@/lib/auth/oauth-config";
 import { assertAdminPermission } from "@/lib/authorization/tenant";
 import { verifyRazorpayWebhookSignature } from "@/lib/billing/adapters/razorpay.adapter";
 import { verifyStripeWebhookSignature } from "@/lib/billing/adapters/stripe.adapter";
@@ -322,5 +323,28 @@ describe("Security Hardening Verification Suite", () => {
         resolveDns: false,
       }),
     ).rejects.toThrow();
+  });
+
+  it("12. never leaks Better Auth OAuth secrets or client IDs in public provider discovery", () => {
+    const providers = getEnabledAuthOAuthProviders({
+      AUTH_GOOGLE_CLIENT_ID: "pub-google-id-secret",
+      AUTH_GOOGLE_CLIENT_SECRET: "super-secret-google-key",
+      AUTH_GITHUB_CLIENT_ID: "pub-github-id",
+      AUTH_GITHUB_CLIENT_SECRET: "",
+      AUTH_MICROSOFT_CLIENT_ID: "pub-ms-id",
+      AUTH_MICROSOFT_CLIENT_SECRET: "super-secret-ms-key",
+      AUTH_MICROSOFT_TENANT_ID: "custom-tenant-id",
+    });
+
+    expect(providers).toEqual([
+      { id: "google", name: "Google" },
+      { id: "microsoft", name: "Microsoft" },
+    ]);
+
+    const serialized = JSON.stringify(providers);
+    expect(serialized).not.toContain("pub-google-id-secret");
+    expect(serialized).not.toContain("super-secret");
+    expect(serialized).not.toContain("custom-tenant-id");
+    expect(serialized).not.toContain("github");
   });
 });

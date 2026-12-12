@@ -20,4 +20,8 @@ export const {
   listSessions,
   revokeSession,
   revokeOtherSessions,
+  listAccounts,
+  linkSocial,
+  unlinkAccount,
+  accountInfo,
 } = authClient;

@@ -2,6 +2,8 @@ import { expo } from "@better-auth/expo";
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { nextCookies } from "better-auth/next-js";
+import { buildBetterAuthSocialProviders } from "@/lib/auth/oauth-config";
+import { getAuthProviderLabel } from "@/lib/auth/oauth-providers";
 import { getMongoDb } from "@/lib/db/mongo-client";
 import { connectDB } from "@/lib/db/mongoose";
 import { logger } from "@/lib/logger";
@@ -21,17 +23,75 @@ import { UserPreferenceModel } from "@/models/user-preference.model";
 import { UserProfileModel } from "@/models/user-profile.model";
 import { WebhookSubscriptionModel } from "@/models/webhook-subscription.model";
 import { WorkspaceModel } from "@/models/workspace.model";
+import { createNotification } from "@/modules/notifications/notification.service";
+import { ensureUserBootstrap } from "@/modules/workspaces/workspace.service";
+
+async function notifyAccountChange(params: {
+  userId: string;
+  providerId: string;
+  action: "linked" | "unlinked";
+}): Promise<void> {
+  if (params.providerId === "credential") {
+    return;
+  }
+  try {
+    await connectDB();
+    const workspace = await WorkspaceModel.findOne({
+      ownerId: params.userId,
+      type: "personal",
+    });
+    if (!workspace) {
+      return;
+    }
+    const label = getAuthProviderLabel(params.providerId);
+    if (params.action === "linked") {
+      await createNotification({
+        ownerId: params.userId,
+        workspaceId: workspace._id,
+        type: "security_oauth_linked",
+        title: `${label} account linked`,
+        message: `Your ${label} account can now be used to sign in to DockMore.`,
+        severity: "info",
+        actionUrl: "/settings?tab=security",
+      });
+    } else {
+      await createNotification({
+        ownerId: params.userId,
+        workspaceId: workspace._id,
+        type: "security_oauth_unlinked",
+        title: `${label} account unlinked`,
+        message: `Your ${label} account was unlinked from your DockMore sign-in methods.`,
+        severity: "warning",
+        actionUrl: "/settings?tab=security",
+      });
+    }
+  } catch (error) {
+    logger.warn("Failed to record OAuth account security notification", {
+      userId: params.userId,
+      providerId: params.providerId,
+      action: params.action,
+      error,
+    });
+  }
+}
 
 async function createAuthInstance() {
   const db = await getMongoDb();
+  const baseURL =
+    process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const trustedOrigins = ["dockmore://*", "dockmore-dev://*"];
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (appUrl && appUrl !== baseURL && !trustedOrigins.includes(appUrl)) {
+    trustedOrigins.push(appUrl);
+  }
 
   return betterAuth({
     appName: "DockMore",
-    baseURL:
-      process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
+    baseURL,
     secret: process.env.BETTER_AUTH_SECRET,
-    trustedOrigins: ["dockmore://*", "dockmore-dev://*"],
+    trustedOrigins,
     database: mongodbAdapter(db),
+    socialProviders: buildBetterAuthSocialProviders(),
     emailAndPassword: {
       enabled: true,
       minPasswordLength: 8,
@@ -45,6 +105,60 @@ async function createAuthInstance() {
           email: user.email,
           ...(process.env.NODE_ENV !== "production" ? { resetUrl: url } : {}),
         });
+      },
+    },
+    account: {
+      encryptOAuthTokens: true,
+      updateAccountOnSignIn: true,
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google", "github", "microsoft"],
+        allowDifferentEmails: false,
+        allowUnlinkingAll: false,
+        updateUserInfoOnLink: true,
+      },
+    },
+    onAPIError: {
+      errorURL: "/login",
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (user) => {
+            try {
+              await ensureUserBootstrap({
+                id: user.id,
+                name: user.name ?? "",
+                email: user.email,
+              });
+            } catch (error) {
+              logger.error("Failed to bootstrap workspace for new user", {
+                userId: user.id,
+                error,
+              });
+            }
+          },
+        },
+      },
+      account: {
+        create: {
+          after: async (account) => {
+            await notifyAccountChange({
+              userId: account.userId,
+              providerId: account.providerId,
+              action: "linked",
+            });
+          },
+        },
+        delete: {
+          after: async (account) => {
+            await notifyAccountChange({
+              userId: account.userId,
+              providerId: account.providerId,
+              action: "unlinked",
+            });
+          },
+        },
       },
     },
     session: {
