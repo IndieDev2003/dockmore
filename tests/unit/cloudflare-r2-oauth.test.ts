@@ -1,3 +1,4 @@
+import { genericOAuth } from "better-auth/plugins";
 import mongoose from "mongoose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -10,7 +11,11 @@ import {
   resolveCloudflareOAuthScopes,
 } from "@/lib/auth/storage-oauth";
 import { AuthenticationError } from "@/lib/errors";
-import { parseCloudflareR2Usage } from "@/modules/cloudflare/cloudflare-r2.service";
+import {
+  buildCloudflareTokenEndpointRequest,
+  isCloudflareOAuthConfigured,
+  parseCloudflareR2Usage,
+} from "@/modules/cloudflare/cloudflare-r2.service";
 
 const mockRequireTenantContext = vi.fn();
 const mockGetCloudflareOAuthStatus = vi.fn();
@@ -45,8 +50,10 @@ describe("Cloudflare OAuth, Bucket Creation & R2 Usage", () => {
     process.env = { ...originalEnv };
     delete process.env.AUTH_CLOUDFLARE_CLIENT_ID;
     delete process.env.AUTH_CLOUDFLARE_CLIENT_SECRET;
+    delete process.env.AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD;
     delete process.env.CLOUDFLARE_CLIENT_ID;
     delete process.env.CLOUDFLARE_CLIENT_SECRET;
+    delete process.env.CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD;
     delete process.env.CLOUDFLARE_OAUTH_SCOPES;
   });
 
@@ -98,10 +105,105 @@ describe("Cloudflare OAuth, Bucket Creation & R2 Usage", () => {
     expect(cf.providerId).toBe("storage_cloudflare_r2");
     expect(cf.authorizationUrl).toBe("https://dash.cloudflare.com/oauth2/auth");
     expect(cf.tokenUrl).toBe("https://dash.cloudflare.com/oauth2/token");
-    expect(cf.authentication).toBe("basic");
+    expect(cf.tokenEndpointAuth).toEqual({ method: "client_secret_basic" });
+    expect(cf.authentication).toBeUndefined();
     expect(cf.pkce).toBe(true);
     expect(cf.disableSignUp).toBe(true);
     expect(cf.scopes).toEqual(DEFAULT_CLOUDFLARE_R2_SCOPES);
+  });
+
+  it("supports public PKCE (none) and client_secret_post for Cloudflare R2 OAuth and genericOAuth", async () => {
+    const publicEnv = { CLOUDFLARE_CLIENT_ID: "cf-public-r2-id" };
+    expect(isCloudflareOAuthConfigured(publicEnv)).toBe(true);
+    const publicConfigs = buildBetterAuthStorageOAuthConfigs(publicEnv);
+    expect(publicConfigs).toHaveLength(1);
+    const publicCf = publicConfigs[0];
+    expect(publicCf.tokenEndpointAuth).toEqual({ method: "none" });
+    expect("clientSecret" in publicCf).toBe(false);
+    expect(publicCf.authentication).toBeUndefined();
+    expect(publicCf.pkce).toBe(true);
+    expect(publicCf.disableSignUp).toBe(true);
+
+    const postEnv = {
+      CLOUDFLARE_CLIENT_ID: "cf-post-r2-id",
+      CLOUDFLARE_CLIENT_SECRET: "cf-post-r2-secret",
+      CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_post",
+    };
+    expect(isCloudflareOAuthConfigured(postEnv)).toBe(true);
+    const postConfigs = buildBetterAuthStorageOAuthConfigs(postEnv);
+    expect(postConfigs[0].tokenEndpointAuth).toEqual({ method: "client_secret_post" });
+    expect(postConfigs[0].clientSecret).toBe("cf-post-r2-secret");
+    expect(postConfigs[0].authentication).toBeUndefined();
+
+    expect(
+      isCloudflareOAuthConfigured({
+        CLOUDFLARE_CLIENT_ID: "cf-id",
+        CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_basic",
+      }),
+    ).toBe(false);
+    expect(
+      buildBetterAuthStorageOAuthConfigs({
+        CLOUDFLARE_CLIENT_ID: "cf-id",
+        CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_post",
+      }),
+    ).toEqual([]);
+
+    // Verify Better Auth genericOAuth accepts all three auth modes without throwing.
+    for (const env of [
+      publicEnv,
+      postEnv,
+      { CLOUDFLARE_CLIENT_ID: "cf-basic-id", CLOUDFLARE_CLIENT_SECRET: "cf-basic-secret" },
+    ]) {
+      const plugin = genericOAuth({ config: buildBetterAuthStorageOAuthConfigs(env) });
+      const initResult = await plugin.init?.({
+        socialProviders: [],
+        logger: { error: vi.fn(), warn: vi.fn() },
+        baseURL: "http://localhost:3000",
+      } as never);
+      expect(initResult?.context?.socialProviders).toHaveLength(1);
+    }
+  });
+
+  it("formats Cloudflare token endpoint requests for basic, post, and none auth methods", () => {
+    const basicReq = buildCloudflareTokenEndpointRequest(
+      {
+        clientId: "cf id",
+        clientSecret: "sec:ret",
+        tokenEndpointAuth: { method: "client_secret_basic" },
+      },
+      { grant_type: "refresh_token", refresh_token: "rt-1" },
+    );
+    expect(basicReq.headers.Authorization).toBe(
+      `Basic ${Buffer.from("cf+id:sec%3Aret").toString("base64")}`,
+    );
+    expect(basicReq.body.get("client_id")).toBeNull();
+    expect(basicReq.body.get("client_secret")).toBeNull();
+    expect(basicReq.body.get("refresh_token")).toBe("rt-1");
+
+    const postReq = buildCloudflareTokenEndpointRequest(
+      {
+        clientId: "cf-post-id",
+        clientSecret: "cf-post-secret",
+        tokenEndpointAuth: { method: "client_secret_post" },
+      },
+      { token: "tok-1" },
+    );
+    expect(postReq.headers.Authorization).toBeUndefined();
+    expect(postReq.body.get("client_id")).toBe("cf-post-id");
+    expect(postReq.body.get("client_secret")).toBe("cf-post-secret");
+    expect(postReq.body.get("token")).toBe("tok-1");
+
+    const noneReq = buildCloudflareTokenEndpointRequest(
+      {
+        clientId: "cf-public-id",
+        tokenEndpointAuth: { method: "none" },
+      },
+      { grant_type: "refresh_token", refresh_token: "rt-2" },
+    );
+    expect(noneReq.headers.Authorization).toBeUndefined();
+    expect(noneReq.body.get("client_id")).toBe("cf-public-id");
+    expect(noneReq.body.get("client_secret")).toBeNull();
+    expect(noneReq.body.get("refresh_token")).toBe("rt-2");
   });
 
   it("parses Cloudflare R2 bucket usage payloads into normalized byte and object totals", () => {

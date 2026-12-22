@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
+import { FaqAccordion } from "@/components/marketing/faq-accordion";
 import { SeoBreadcrumbs } from "@/components/seo/breadcrumbs";
 import { JsonLd } from "@/components/seo/json-ld";
 import { Button } from "@/components/ui/button";
@@ -17,25 +19,13 @@ export const metadata: Metadata = buildPageMetadata({
 });
 
 async function FAQListSection() {
+  await connection();
   const faqs = await listPublicFAQs();
 
   return (
     <>
       <JsonLd data={buildFAQPageJsonLd(faqs)} />
-      <section aria-label="Frequently asked questions" className="space-y-3">
-        {faqs.map((faq) => (
-          <details
-            key={faq.id}
-            className="group rounded-lg border bg-card px-5 py-4 text-sm transition-colors open:bg-muted/20"
-          >
-            <summary className="cursor-pointer list-none font-medium text-foreground flex items-center justify-between gap-4">
-              <span>{faq.question}</span>
-              <span className="text-xs text-muted-foreground shrink-0">{faq.category}</span>
-            </summary>
-            <p className="mt-3 leading-relaxed text-muted-foreground">{faq.answer}</p>
-          </details>
-        ))}
-      </section>
+      <FaqAccordion items={faqs} />
     </>
   );
 }

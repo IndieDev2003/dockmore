@@ -64,7 +64,7 @@ import {
 } from "@/lib/auth/oauth-providers";
 import { isBetterAuthStorageProviderId } from "@/lib/auth/storage-oauth-providers";
 
-interface UserPreferences {
+export interface UserPreferences {
   defaultExplorerView: "grid" | "list";
   theme: "light" | "dark" | "system";
   itemsPerPage: number;
@@ -100,7 +100,13 @@ function getInitials(name: string | undefined, email: string | undefined): strin
     .toUpperCase();
 }
 
-export function SettingsView() {
+export function SettingsView({
+  initialPreferences,
+  initialOAuthProviders,
+}: {
+  initialPreferences?: UserPreferences;
+  initialOAuthProviders?: PublicAuthOAuthProvider[];
+} = {}) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -223,6 +229,7 @@ export function SettingsView() {
   const prefsQuery = useQuery({
     queryKey: ["preferences"],
     queryFn: () => apiFetch<{ preferences: UserPreferences }>("/api/v1/preferences"),
+    initialData: initialPreferences ? { preferences: initialPreferences } : undefined,
   });
 
   const accountsQuery = useQuery({
@@ -239,6 +246,7 @@ export function SettingsView() {
   const oauthProvidersQuery = useQuery({
     queryKey: ["auth-oauth-providers"],
     queryFn: () => apiFetch<{ providers: PublicAuthOAuthProvider[] }>("/api/v1/auth/providers"),
+    initialData: initialOAuthProviders ? { providers: initialOAuthProviders } : undefined,
     staleTime: 5 * 60 * 1000,
   });
 
@@ -478,9 +486,10 @@ export function SettingsView() {
                 <Label>Color theme</Label>
                 <Select
                   value={prefs?.theme ?? "system"}
-                  onValueChange={(value) =>
-                    updatePrefsMutation.mutate({ theme: value as "light" | "dark" | "system" })
-                  }
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    updatePrefsMutation.mutate({ theme: value as "light" | "dark" | "system" });
+                  }}
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue />
@@ -497,9 +506,10 @@ export function SettingsView() {
                 <Label>Default explorer layout</Label>
                 <Select
                   value={prefs?.defaultExplorerView ?? "list"}
-                  onValueChange={(value) =>
-                    updatePrefsMutation.mutate({ defaultExplorerView: value as "grid" | "list" })
-                  }
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    updatePrefsMutation.mutate({ defaultExplorerView: value as "grid" | "list" });
+                  }}
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue />
@@ -515,9 +525,10 @@ export function SettingsView() {
                 <Label>Items per page</Label>
                 <Select
                   value={String(prefs?.itemsPerPage ?? 50)}
-                  onValueChange={(value) =>
-                    updatePrefsMutation.mutate({ itemsPerPage: Number(value) })
-                  }
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    updatePrefsMutation.mutate({ itemsPerPage: Number(value) });
+                  }}
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue />

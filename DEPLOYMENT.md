@@ -158,31 +158,33 @@ Start from [`.env.example`](./.env.example) (`cp .env.example .env.local`). Neve
 
 ### Better Auth Social Login OAuth (User Sign-In & Settings Account Linking)
 
-If `AUTH_*` variables are unset, `lib/auth/oauth-config.ts` falls back to `GOOGLE_CLIENT_ID`/`SECRET`, `GITHUB_CLIENT_ID`/`SECRET`, `MICROSOFT_CLIENT_ID`/`SECRET`/`TENANT_ID`, and `CLOUDFLARE_CLIENT_ID`/`SECRET`.
+If `AUTH_*` variables are unset, `lib/auth/oauth-config.ts` falls back to `GOOGLE_CLIENT_ID`/`SECRET`, `GITHUB_CLIENT_ID`/`SECRET`, `MICROSOFT_CLIENT_ID`/`SECRET`/`TENANT_ID`, and `CLOUDFLARE_CLIENT_ID`/`SECRET`/`TOKEN_ENDPOINT_AUTH_METHOD`.
 
-| Variable                                                      | Description                                                      | Registered Callback URL                           |
-| ------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------- |
-| `AUTH_GOOGLE_CLIENT_ID` / `AUTH_GOOGLE_CLIENT_SECRET`         | Google OAuth client for user sign-in                             | `${BETTER_AUTH_URL}/api/auth/callback/google`     |
-| `AUTH_GITHUB_CLIENT_ID` / `AUTH_GITHUB_CLIENT_SECRET`         | GitHub OAuth app for user sign-in                                | `${BETTER_AUTH_URL}/api/auth/callback/github`     |
-| `AUTH_MICROSOFT_CLIENT_ID` / `AUTH_MICROSOFT_CLIENT_SECRET`   | Microsoft Entra ID app for user sign-in                          | `${BETTER_AUTH_URL}/api/auth/callback/microsoft`  |
-| `AUTH_MICROSOFT_TENANT_ID`                                    | Tenant (`common`, `consumers`, `organizations`, or Tenant ID)    | `common` (default)                                |
-| `AUTH_CLOUDFLARE_CLIENT_ID` / `AUTH_CLOUDFLARE_CLIENT_SECRET` | Cloudflare OAuth client for user sign-in (`client_secret_basic`) | `${BETTER_AUTH_URL}/api/auth/callback/cloudflare` |
+| Variable                                                      | Description                                                                                                         | Registered Callback URL                           |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `AUTH_GOOGLE_CLIENT_ID` / `AUTH_GOOGLE_CLIENT_SECRET`         | Google OAuth client for user sign-in                                                                                | `${BETTER_AUTH_URL}/api/auth/callback/google`     |
+| `AUTH_GITHUB_CLIENT_ID` / `AUTH_GITHUB_CLIENT_SECRET`         | GitHub OAuth app for user sign-in                                                                                   | `${BETTER_AUTH_URL}/api/auth/callback/github`     |
+| `AUTH_MICROSOFT_CLIENT_ID` / `AUTH_MICROSOFT_CLIENT_SECRET`   | Microsoft Entra ID app for user sign-in                                                                             | `${BETTER_AUTH_URL}/api/auth/callback/microsoft`  |
+| `AUTH_MICROSOFT_TENANT_ID`                                    | Tenant (`common`, `consumers`, `organizations`, or Tenant ID)                                                       | `common` (default)                                |
+| `AUTH_CLOUDFLARE_CLIENT_ID` / `AUTH_CLOUDFLARE_CLIENT_SECRET` | Cloudflare OAuth client for user sign-in (`client_secret` optional for public PKCE `none` clients)                  | `${BETTER_AUTH_URL}/api/auth/callback/cloudflare` |
+| `AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD`                  | `client_secret_basic`, `client_secret_post`, or `none` (defaults to `client_secret_basic` with secret, else `none`) | —                                                 |
 
 ### Storage Provider OAuth & Cloudflare R2 Control Plane
 
-| Variable                                            | Description                             | Better Auth Callback (Primary) / Legacy Callback                                                                                      |
-| --------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`         | Google Drive OAuth client               | `${BETTER_AUTH_URL}/api/auth/callback/storage_google_drive` (Legacy: `${NEXT_PUBLIC_APP_URL}/api/v1/connections/google/callback`)     |
-| `GOOGLE_REDIRECT_URI`                               | Legacy direct Google callback URI       | `http://localhost:3000/api/v1/connections/google/callback`                                                                            |
-| `DROPBOX_CLIENT_ID` / `DROPBOX_CLIENT_SECRET`       | Dropbox OAuth app credentials           | `${BETTER_AUTH_URL}/api/auth/callback/storage_dropbox` (Legacy: `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/dropbox/callback`)   |
-| `DROPBOX_REDIRECT_URI`                              | Legacy direct Dropbox callback URI      | `http://localhost:3000/api/v1/connections/oauth/dropbox/callback`                                                                     |
-| `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET`   | OneDrive Microsoft Entra ID credentials | `${BETTER_AUTH_URL}/api/auth/callback/storage_onedrive` (Legacy: `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/onedrive/callback`) |
-| `MICROSOFT_TENANT_ID`                               | Tenant ID (`common` by default)         | `common`                                                                                                                              |
-| `MICROSOFT_REDIRECT_URI`                            | Legacy direct OneDrive callback URI     | `http://localhost:3000/api/v1/connections/oauth/onedrive/callback`                                                                    |
-| `BOX_CLIENT_ID` / `BOX_CLIENT_SECRET`               | Box OAuth 2.0 app credentials           | `${BETTER_AUTH_URL}/api/auth/callback/storage_box` (Legacy: `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/box/callback`)           |
-| `BOX_REDIRECT_URI`                                  | Legacy direct Box callback URI          | `http://localhost:3000/api/v1/connections/oauth/box/callback`                                                                         |
-| `CLOUDFLARE_CLIENT_ID` / `CLOUDFLARE_CLIENT_SECRET` | Cloudflare R2 Control-Plane OAuth app   | `${BETTER_AUTH_URL}/api/auth/callback/storage_cloudflare_r2`                                                                          |
-| `CLOUDFLARE_OAUTH_SCOPES`                           | Comma-separated Cloudflare scopes       | `user-details.read,account.read,workers_r2.read,workers_r2.write`                                                                     |
+| Variable                                            | Description                                                                                                         | Better Auth Callback (Primary) / Legacy Callback                                                                                      |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`         | Google Drive OAuth client                                                                                           | `${BETTER_AUTH_URL}/api/auth/callback/storage_google_drive` (Legacy: `${NEXT_PUBLIC_APP_URL}/api/v1/connections/google/callback`)     |
+| `GOOGLE_REDIRECT_URI`                               | Legacy direct Google callback URI                                                                                   | `http://localhost:3000/api/v1/connections/google/callback`                                                                            |
+| `DROPBOX_CLIENT_ID` / `DROPBOX_CLIENT_SECRET`       | Dropbox OAuth app credentials                                                                                       | `${BETTER_AUTH_URL}/api/auth/callback/storage_dropbox` (Legacy: `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/dropbox/callback`)   |
+| `DROPBOX_REDIRECT_URI`                              | Legacy direct Dropbox callback URI                                                                                  | `http://localhost:3000/api/v1/connections/oauth/dropbox/callback`                                                                     |
+| `MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET`   | OneDrive Microsoft Entra ID credentials                                                                             | `${BETTER_AUTH_URL}/api/auth/callback/storage_onedrive` (Legacy: `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/onedrive/callback`) |
+| `MICROSOFT_TENANT_ID`                               | Tenant ID (`common` by default)                                                                                     | `common`                                                                                                                              |
+| `MICROSOFT_REDIRECT_URI`                            | Legacy direct OneDrive callback URI                                                                                 | `http://localhost:3000/api/v1/connections/oauth/onedrive/callback`                                                                    |
+| `BOX_CLIENT_ID` / `BOX_CLIENT_SECRET`               | Box OAuth 2.0 app credentials                                                                                       | `${BETTER_AUTH_URL}/api/auth/callback/storage_box` (Legacy: `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/box/callback`)           |
+| `BOX_REDIRECT_URI`                                  | Legacy direct Box callback URI                                                                                      | `http://localhost:3000/api/v1/connections/oauth/box/callback`                                                                         |
+| `CLOUDFLARE_CLIENT_ID` / `CLOUDFLARE_CLIENT_SECRET` | Cloudflare R2 Control-Plane OAuth app (`client_secret` optional for public PKCE `none` clients)                     | `${BETTER_AUTH_URL}/api/auth/callback/storage_cloudflare_r2`                                                                          |
+| `CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD`             | `client_secret_basic`, `client_secret_post`, or `none` (defaults to `client_secret_basic` with secret, else `none`) | —                                                                                                                                     |
+| `CLOUDFLARE_OAUTH_SCOPES`                           | Comma-separated Cloudflare scopes                                                                                   | `user-details.read,account.read,workers_r2.read,workers_r2.write`                                                                     |
 
 ### Self-Hosted S3 & Storage Webhooks
 
@@ -208,19 +210,20 @@ If `AUTH_*` variables are unset, `lib/auth/oauth-config.ts` falls back to `GOOGL
 
 ### Admin, Compliance, AI Studio & Monitoring
 
-| Variable                                                      | Default                                     | Description                                                            |
-| ------------------------------------------------------------- | ------------------------------------------- | ---------------------------------------------------------------------- |
-| `DOCKMORE_ADMIN_EMAILS`                                       | —                                           | Comma-separated emails granted `/admin` console access.                |
-| `NEXT_PUBLIC_BUSINESS_LEGAL_NAME`                             | `DockMore`                                  | Displayed on public legal/trust pages.                                 |
-| `NEXT_PUBLIC_SUPPORT_EMAIL`                                   | `support@dockmore.example`                  | Displayed on Contact, Support, and Legal pages.                        |
-| `NEXT_PUBLIC_BUSINESS_ADDRESS`                                | —                                           | Optional registered business address for legal disclosures.            |
-| `NEXT_PUBLIC_SUPPORT_HOURS`                                   | `Monday to Friday, 09:00–18:00 UTC`         | Displayed support hours.                                               |
-| `AI_DEFAULT_PROVIDER`                                         | `openai`                                    | Admin AI Content Studio provider (`openai`, `anthropic`, or `gemini`). |
-| `OPENAI_API_KEY` / `OPENAI_BASE_URL` / `OPENAI_DEFAULT_MODEL` | `https://api.openai.com/v1` / `gpt-4o-mini` | OpenAI configuration (server-only).                                    |
-| `ANTHROPIC_API_KEY` / `ANTHROPIC_DEFAULT_MODEL`               | `claude-3-5-sonnet-latest`                  | Anthropic configuration (server-only).                                 |
-| `GEMINI_API_KEY` / `GEMINI_DEFAULT_MODEL`                     | `gemini-2.5-flash`                          | Google Gemini configuration (server-only).                             |
-| `ERROR_REPORTING_WEBHOOK_URL`                                 | —                                           | Optional HTTP webhook URL for server/worker exception alerts.          |
-| `GOOGLE_SITE_VERIFICATION` / `BING_SITE_VERIFICATION`         | —                                           | Search console meta verification tokens.                               |
+| Variable                                              | Default                                    | Description                                                                   |
+| ----------------------------------------------------- | ------------------------------------------ | ----------------------------------------------------------------------------- |
+| `DOCKMORE_ADMIN_EMAILS`                               | —                                          | Comma-separated emails granted `/admin` console access.                       |
+| `NEXT_PUBLIC_BUSINESS_LEGAL_NAME`                     | `DockMore`                                 | Displayed on public legal/trust pages.                                        |
+| `NEXT_PUBLIC_SUPPORT_EMAIL`                           | `support@dockmore.example`                 | Displayed on Contact, Support, and Legal pages.                               |
+| `NEXT_PUBLIC_BUSINESS_ADDRESS`                        | —                                          | Optional registered business address for legal disclosures.                   |
+| `NEXT_PUBLIC_SUPPORT_HOURS`                           | `Monday to Friday, 09:00–18:00 UTC`        | Displayed support hours.                                                      |
+| `AI_DEFAULT_PROVIDER`                                 | `cloudflare_workers_ai`                    | Admin AI Content Studio provider (`cloudflare_workers_ai` via Vercel AI SDK). |
+| `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN`      | —                                          | Cloudflare Workers AI credentials (server-only, Workers AI Read/Edit token).  |
+| `CLOUDFLARE_AI_API_TOKEN`                             | —                                          | Optional dedicated token overriding `CLOUDFLARE_API_TOKEN` for Workers AI.    |
+| `CLOUDFLARE_AI_DEFAULT_MODEL`                         | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Default Cloudflare Workers AI model ID.                                       |
+| `CLOUDFLARE_AI_GATEWAY_ID` / `CLOUDFLARE_AI_BASE_URL` | —                                          | Optional Cloudflare AI Gateway ID or explicit OpenAI-compatible base URL.     |
+| `ERROR_REPORTING_WEBHOOK_URL`                         | —                                          | Optional HTTP webhook URL for server/worker exception alerts.                 |
+| `GOOGLE_SITE_VERIFICATION` / `BING_SITE_VERIFICATION` | —                                          | Search console meta verification tokens.                                      |
 
 ---
 

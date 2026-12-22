@@ -405,18 +405,32 @@ describe("Security Hardening Verification Suite", () => {
       AUTH_MICROSOFT_CLIENT_ID: "pub-ms-id",
       AUTH_MICROSOFT_CLIENT_SECRET: "super-secret-ms-key",
       AUTH_MICROSOFT_TENANT_ID: "custom-tenant-id",
+      AUTH_CLOUDFLARE_CLIENT_ID: "pub-cf-pkce-client-id",
+      AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "none",
     });
 
     expect(providers).toEqual([
       { id: "google", name: "Google" },
       { id: "microsoft", name: "Microsoft" },
+      { id: "cloudflare", name: "Cloudflare" },
     ]);
 
     const serialized = JSON.stringify(providers);
     expect(serialized).not.toContain("pub-google-id-secret");
     expect(serialized).not.toContain("super-secret");
     expect(serialized).not.toContain("custom-tenant-id");
+    expect(serialized).not.toContain("pub-cf-pkce-client-id");
     expect(serialized).not.toContain("github");
+
+    const postProviders = getEnabledAuthOAuthProviders({
+      AUTH_CLOUDFLARE_CLIENT_ID: "cf-post-id-hidden",
+      AUTH_CLOUDFLARE_CLIENT_SECRET: "super-secret-cf-post-key",
+      AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_post",
+    });
+    expect(postProviders).toEqual([{ id: "cloudflare", name: "Cloudflare" }]);
+    const postSerialized = JSON.stringify(postProviders);
+    expect(postSerialized).not.toContain("cf-post-id-hidden");
+    expect(postSerialized).not.toContain("super-secret-cf-post-key");
   });
 
   it("13. enforces PKCE, disableSignUp, and login isolation on Better Auth storage OAuth providers", () => {
@@ -444,5 +458,15 @@ describe("Security Hardening Verification Suite", () => {
     expect(isBetterAuthStorageProviderId("github")).toBe(false);
     expect(isBetterAuthStorageProviderId("microsoft")).toBe(false);
     expect(isBetterAuthStorageProviderId("cloudflare")).toBe(false);
+
+    const publicCfConfigs = buildBetterAuthStorageOAuthConfigs({
+      CLOUDFLARE_CLIENT_ID: "cf-public-pkce-id",
+    });
+    expect(publicCfConfigs).toHaveLength(1);
+    expect(publicCfConfigs[0].providerId).toBe("storage_cloudflare_r2");
+    expect(publicCfConfigs[0].tokenEndpointAuth).toEqual({ method: "none" });
+    expect("clientSecret" in publicCfConfigs[0]).toBe(false);
+    expect(publicCfConfigs[0].pkce).toBe(true);
+    expect(publicCfConfigs[0].disableSignUp).toBe(true);
   });
 });

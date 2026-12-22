@@ -49,8 +49,10 @@ describe("Better Auth Social OAuth Configuration & Routes", () => {
     delete process.env.MICROSOFT_TENANT_ID;
     delete process.env.AUTH_CLOUDFLARE_CLIENT_ID;
     delete process.env.AUTH_CLOUDFLARE_CLIENT_SECRET;
+    delete process.env.AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD;
     delete process.env.CLOUDFLARE_CLIENT_ID;
     delete process.env.CLOUDFLARE_CLIENT_SECRET;
+    delete process.env.CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD;
   });
 
   afterEach(() => {
@@ -147,6 +149,78 @@ describe("Better Auth Social OAuth Configuration & Routes", () => {
     expect(overridden.google?.clientId).toBe("dedicated-google-id");
     expect(overridden.google?.clientSecret).toBe("dedicated-google-secret");
     expect(overridden.microsoft?.tenantId).toBe("common");
+  });
+
+  it("supports Cloudflare public PKCE (none) and client_secret_post without cross-env secret leaks", () => {
+    const publicPkceEnv: Record<string, string | undefined> = {
+      AUTH_CLOUDFLARE_CLIENT_ID: "cf-public-id",
+    };
+    const publicPkce = buildBetterAuthSocialProviders(publicPkceEnv);
+    expect(publicPkce.cloudflare).toEqual({
+      clientId: "cf-public-id",
+      tokenEndpointAuth: { method: "none" },
+    });
+    expect("clientSecret" in (publicPkce.cloudflare ?? {})).toBe(false);
+    expect(getEnabledAuthOAuthProviders(publicPkceEnv)).toEqual([
+      { id: "cloudflare", name: "Cloudflare" },
+    ]);
+
+    const postEnv: Record<string, string | undefined> = {
+      AUTH_CLOUDFLARE_CLIENT_ID: "cf-post-id",
+      AUTH_CLOUDFLARE_CLIENT_SECRET: "cf-post-secret",
+      AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_post",
+    };
+    expect(buildBetterAuthSocialProviders(postEnv).cloudflare).toEqual({
+      clientId: "cf-post-id",
+      clientSecret: "cf-post-secret",
+      tokenEndpointAuth: { method: "client_secret_post" },
+    });
+
+    const explicitNoneWithSecret = buildBetterAuthSocialProviders({
+      AUTH_CLOUDFLARE_CLIENT_ID: "cf-none-id",
+      AUTH_CLOUDFLARE_CLIENT_SECRET: "stray-secret",
+      AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "none",
+    });
+    expect(explicitNoneWithSecret.cloudflare).toEqual({
+      clientId: "cf-none-id",
+      tokenEndpointAuth: { method: "none" },
+    });
+    expect("clientSecret" in (explicitNoneWithSecret.cloudflare ?? {})).toBe(false);
+
+    // Dedicated AUTH_CLOUDFLARE_CLIENT_ID must not inherit CLOUDFLARE_CLIENT_SECRET/METHOD from R2.
+    const isolatedEnv: Record<string, string | undefined> = {
+      AUTH_CLOUDFLARE_CLIENT_ID: "cf-dedicated-public-id",
+      CLOUDFLARE_CLIENT_ID: "cf-r2-id",
+      CLOUDFLARE_CLIENT_SECRET: "cf-r2-secret",
+      CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_post",
+    };
+    const isolated = buildBetterAuthSocialProviders(isolatedEnv);
+    expect(isolated.cloudflare).toEqual({
+      clientId: "cf-dedicated-public-id",
+      tokenEndpointAuth: { method: "none" },
+    });
+    expect("clientSecret" in (isolated.cloudflare ?? {})).toBe(false);
+
+    // Secret-requiring methods without a secret and invalid methods fail closed.
+    expect(
+      buildBetterAuthSocialProviders({
+        AUTH_CLOUDFLARE_CLIENT_ID: "cf-id",
+        AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_basic",
+      }),
+    ).toEqual({});
+    expect(
+      buildBetterAuthSocialProviders({
+        AUTH_CLOUDFLARE_CLIENT_ID: "cf-id",
+        AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "client_secret_post",
+      }),
+    ).toEqual({});
+    expect(
+      buildBetterAuthSocialProviders({
+        AUTH_CLOUDFLARE_CLIENT_ID: "cf-id",
+        AUTH_CLOUDFLARE_CLIENT_SECRET: "cf-secret",
+        AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: "invalid_method",
+      }),
+    ).toEqual({});
   });
 
   it("ignores partially configured or whitespace-only OAuth credentials", () => {

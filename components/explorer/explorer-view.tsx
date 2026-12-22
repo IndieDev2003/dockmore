@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, Fragment, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   FilePreviewDialog,
@@ -663,7 +663,7 @@ export function ExplorerView() {
                   </BreadcrumbLink>
                 </BreadcrumbItem>
                 {breadcrumbs.map((crumb, idx) => (
-                  <span key={crumb.id ?? crumb.label} className="inline-flex items-center gap-1.5">
+                  <Fragment key={crumb.id ?? crumb.label}>
                     <BreadcrumbSeparator>
                       <ChevronRight className="size-3.5" />
                     </BreadcrumbSeparator>
@@ -689,7 +689,7 @@ export function ExplorerView() {
                         </BreadcrumbLink>
                       )}
                     </BreadcrumbItem>
-                  </span>
+                  </Fragment>
                 ))}
               </BreadcrumbList>
             </Breadcrumb>
@@ -869,21 +869,23 @@ export function ExplorerView() {
                     <div className="flex items-center gap-2.5">
                       <FileIcon file={file} />
                       {file.isFolder ? (
-                        <button
+                        <Button
                           type="button"
+                          variant="link"
                           onClick={() => openFolder(file)}
-                          className="truncate text-left font-medium hover:underline"
+                          className="h-auto max-w-full justify-start p-0 font-medium text-foreground"
                         >
-                          {file.name}
-                        </button>
+                          <span className="truncate">{file.name}</span>
+                        </Button>
                       ) : (
-                        <button
+                        <Button
                           type="button"
+                          variant="link"
                           onClick={() => setPreviewFile(file)}
-                          className="truncate text-left font-medium hover:underline"
+                          className="h-auto max-w-full justify-start p-0 font-medium text-foreground"
                         >
-                          {file.name}
-                        </button>
+                          <span className="truncate">{file.name}</span>
+                        </Button>
                       )}
                     </div>
                   </TableCell>
@@ -1039,13 +1041,14 @@ export function ExplorerView() {
                   </div>
                 </div>
 
-                <button
+                <Button
                   type="button"
+                  variant="link"
                   onClick={() => (file.isFolder ? openFolder(file) : setPreviewFile(file))}
-                  className="block w-full truncate text-left text-sm font-medium hover:underline"
+                  className="block h-auto w-full justify-start p-0 text-left text-sm font-medium text-foreground"
                 >
-                  {file.name}
-                </button>
+                  <span className="block truncate">{file.name}</span>
+                </Button>
 
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span className="truncate">{file.connectionName}</span>

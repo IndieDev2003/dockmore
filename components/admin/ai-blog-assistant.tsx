@@ -42,7 +42,7 @@ export function AIBlogAssistant({
   const [operation, setOperation] = useState<
     "outline" | "draft" | "expand" | "rewrite" | "seo" | "faq" | "technical_doc"
   >("outline");
-  const [provider, setProvider] = useState<"openai" | "anthropic" | "gemini">("openai");
+  const [model, setModel] = useState("default");
   const [topic, setTopic] = useState(currentTitle || "");
   const [keywords, setKeywords] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -62,7 +62,8 @@ export function AIBlogAssistant({
         method: "POST",
         body: JSON.stringify({
           operation,
-          provider,
+          provider: "cloudflare_workers_ai",
+          ...(model !== "default" ? { model } : {}),
           topic: topic.trim() || currentTitle || "DockMore cloud storage workflow",
           keywords,
           instructions:
@@ -142,18 +143,26 @@ export function AIBlogAssistant({
             </Select>
           </div>
           <div className="space-y-1">
-            <Label>Provider</Label>
-            <Select
-              value={provider}
-              onValueChange={(v) => setProvider((v as typeof provider) ?? "openai")}
-            >
+            <Label>Workers AI Model</Label>
+            <Select value={model} onValueChange={(v) => setModel(v ?? "default")}>
               <SelectTrigger className="h-8 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="openai">OpenAI-Compatible</SelectItem>
-                <SelectItem value="anthropic">Anthropic</SelectItem>
-                <SelectItem value="gemini">Google Gemini</SelectItem>
+                <SelectItem value="default">Server default</SelectItem>
+                <SelectItem value="@cf/meta/llama-3.3-70b-instruct-fp8-fast">
+                  Llama 3.3 70B Instruct
+                </SelectItem>
+                <SelectItem value="@cf/meta/llama-3.1-8b-instruct-fast">
+                  Llama 3.1 8B Instruct Fast
+                </SelectItem>
+                <SelectItem value="@cf/qwen/qwen2.5-coder-32b-instruct">
+                  Qwen 2.5 Coder 32B
+                </SelectItem>
+                <SelectItem value="@cf/mistralai/mistral-small-3.1-24b-instruct">
+                  Mistral Small 3.1 24B
+                </SelectItem>
+                <SelectItem value="@cf/google/gemma-3-12b-it">Gemma 3 12B</SelectItem>
               </SelectContent>
             </Select>
           </div>

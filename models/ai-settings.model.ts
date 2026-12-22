@@ -1,8 +1,14 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
+import {
+  AI_PROVIDER_IDS,
+  type AIProviderId,
+  DEFAULT_WORKERS_AI_ALLOWED_MODELS,
+  DEFAULT_WORKERS_AI_MODEL,
+} from "@/providers/ai/contracts";
 
 export interface AISettingsAttrs {
   singletonKey: string;
-  defaultProvider: "openai" | "anthropic" | "gemini";
+  defaultProvider: AIProviderId;
   defaultModel: string;
   allowedModels: string[];
   maxOutputTokens: number;
@@ -24,20 +30,13 @@ const AISettingsSchema = new Schema<AISettingsDocument>(
     defaultProvider: {
       type: String,
       required: true,
-      enum: ["openai", "anthropic", "gemini"],
-      default: "openai",
+      enum: [...AI_PROVIDER_IDS],
+      default: "cloudflare_workers_ai",
     },
-    defaultModel: { type: String, required: true, default: "gpt-4o-mini" },
+    defaultModel: { type: String, required: true, default: DEFAULT_WORKERS_AI_MODEL },
     allowedModels: {
       type: [String],
-      default: [
-        "gpt-4o-mini",
-        "gpt-4.1-mini",
-        "claude-3-5-sonnet-latest",
-        "claude-3-5-haiku-latest",
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-      ],
+      default: [...DEFAULT_WORKERS_AI_ALLOWED_MODELS],
     },
     maxOutputTokens: { type: Number, required: true, default: 2400, min: 256, max: 16000 },
     monthlyTokenBudget: { type: Number, required: true, default: 2_000_000, min: 10_000 },

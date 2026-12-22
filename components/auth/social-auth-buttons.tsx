@@ -21,6 +21,7 @@ interface SocialAuthButtonsProps {
   callbackURL?: string;
   errorCallbackURL?: string;
   onError?: (message: string) => void;
+  initialProviders?: PublicAuthOAuthProvider[];
 }
 
 export function SocialAuthButtons({
@@ -29,12 +30,14 @@ export function SocialAuthButtons({
   callbackURL = "/dashboard",
   errorCallbackURL,
   onError,
+  initialProviders,
 }: SocialAuthButtonsProps) {
   const [pendingProvider, setPendingProvider] = useState<AuthOAuthProviderId | null>(null);
 
   const providersQuery = useQuery({
     queryKey: ["auth-oauth-providers"],
     queryFn: () => apiFetch<{ providers: PublicAuthOAuthProvider[] }>("/api/v1/auth/providers"),
+    initialData: initialProviders ? { providers: initialProviders } : undefined,
     staleTime: 5 * 60 * 1000,
   });
 

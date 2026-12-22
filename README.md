@@ -304,7 +304,10 @@ Cloudflare R2 integrates at **two complementary layers** in DockMore:
 
      ```dotenv
      CLOUDFLARE_CLIENT_ID=<your-cloudflare-client-id>
+     # Optional for public PKCE clients (omit secret or set method=none)
      CLOUDFLARE_CLIENT_SECRET=<your-cloudflare-client-secret>
+     # Optional: client_secret_basic | client_secret_post | none
+     CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD=
      CLOUDFLARE_OAUTH_SCOPES=user-details.read,account.read,workers_r2.read,workers_r2.write
      ```
   3. In DockMore `/connections`, click **Connect Cloudflare** in the Cloudflare R2 panel, authorize scopes, choose your Cloudflare account, and create buckets as needed.
@@ -485,12 +488,12 @@ User authentication OAuth (`/login`, `/register`, and `/settings` linked account
 
 ### Social Login Providers & Callbacks
 
-| Provider       | Environment Variables                                                                  | Fallback Variables                                                      | Registered Callback URL                           |
-| -------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------- |
-| **Google**     | `AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET`                                   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                              | `${BETTER_AUTH_URL}/api/auth/callback/google`     |
-| **GitHub**     | `AUTH_GITHUB_CLIENT_ID`, `AUTH_GITHUB_CLIENT_SECRET`                                   | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`                              | `${BETTER_AUTH_URL}/api/auth/callback/github`     |
-| **Microsoft**  | `AUTH_MICROSOFT_CLIENT_ID`, `AUTH_MICROSOFT_CLIENT_SECRET`, `AUTH_MICROSOFT_TENANT_ID` | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID` | `${BETTER_AUTH_URL}/api/auth/callback/microsoft`  |
-| **Cloudflare** | `AUTH_CLOUDFLARE_CLIENT_ID`, `AUTH_CLOUDFLARE_CLIENT_SECRET`                           | `CLOUDFLARE_CLIENT_ID`, `CLOUDFLARE_CLIENT_SECRET`                      | `${BETTER_AUTH_URL}/api/auth/callback/cloudflare` |
+| Provider       | Environment Variables                                                                                                                 | Fallback Variables                                                                          | Registered Callback URL                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| **Google**     | `AUTH_GOOGLE_CLIENT_ID`, `AUTH_GOOGLE_CLIENT_SECRET`                                                                                  | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`                                                  | `${BETTER_AUTH_URL}/api/auth/callback/google`     |
+| **GitHub**     | `AUTH_GITHUB_CLIENT_ID`, `AUTH_GITHUB_CLIENT_SECRET`                                                                                  | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`                                                  | `${BETTER_AUTH_URL}/api/auth/callback/github`     |
+| **Microsoft**  | `AUTH_MICROSOFT_CLIENT_ID`, `AUTH_MICROSOFT_CLIENT_SECRET`, `AUTH_MICROSOFT_TENANT_ID`                                                | `MICROSOFT_CLIENT_ID`, `MICROSOFT_CLIENT_SECRET`, `MICROSOFT_TENANT_ID`                     | `${BETTER_AUTH_URL}/api/auth/callback/microsoft`  |
+| **Cloudflare** | `AUTH_CLOUDFLARE_CLIENT_ID`, `AUTH_CLOUDFLARE_CLIENT_SECRET` (optional for PKCE `none`), `AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD` | `CLOUDFLARE_CLIENT_ID`, `CLOUDFLARE_CLIENT_SECRET`, `CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD` | `${BETTER_AUTH_URL}/api/auth/callback/cloudflare` |
 
 ### Account Linking & Password Management
 

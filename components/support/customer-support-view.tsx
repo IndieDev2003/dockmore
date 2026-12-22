@@ -32,7 +32,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiFetch } from "@/lib/api/client";
 import { formatDateTime, formatRelativeDate } from "@/lib/utils/format";
 
-interface TicketSummary {
+export interface TicketSummary {
   id: string;
   ticketNumber: string;
   category: string;
@@ -64,7 +64,7 @@ const CATEGORIES = [
   { value: "other", label: "Other" },
 ];
 
-export function CustomerSupportView() {
+export function CustomerSupportView({ initialTickets }: { initialTickets?: TicketSummary[] }) {
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -72,6 +72,7 @@ export function CustomerSupportView() {
   const ticketsQuery = useQuery({
     queryKey: ["support-tickets"],
     queryFn: () => apiFetch<{ tickets: TicketSummary[] }>("/api/v1/support/tickets"),
+    initialData: initialTickets ? { tickets: initialTickets } : undefined,
   });
 
   const detailQuery = useQuery({
@@ -307,27 +308,28 @@ export function CustomerSupportView() {
               </p>
             ) : (
               tickets.map((t) => (
-                <button
+                <Button
                   key={t.id}
                   type="button"
+                  variant="ghost"
                   onClick={() => setSelectedId(t.id)}
-                  className={`w-full rounded-lg border p-3 text-left transition-colors ${
+                  className={`h-auto w-full flex-col items-stretch justify-start gap-1 whitespace-normal rounded-lg border p-3 text-left font-normal ${
                     selectedId === t.id ? "border-primary bg-accent/40" : "hover:bg-muted/40"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex w-full items-center justify-between gap-2">
                     <span className="font-mono text-[11px] text-muted-foreground">
                       {t.ticketNumber}
                     </span>
-                    <Badge variant="outline" className="capitalize text-[10px]">
+                    <Badge variant="outline" className="text-[10px] capitalize">
                       {t.status.replace(/_/g, " ")}
                     </Badge>
                   </div>
-                  <p className="mt-1 truncate text-sm font-medium">{t.subject}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
+                  <p className="truncate text-sm font-medium">{t.subject}</p>
+                  <p className="text-xs text-muted-foreground" suppressHydrationWarning>
                     Updated {formatRelativeDate(t.lastMessageAt)}
                   </p>
-                </button>
+                </Button>
               ))
             )}
           </CardContent>

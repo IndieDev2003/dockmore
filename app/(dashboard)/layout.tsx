@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import { type ReactNode, Suspense } from "react";
-import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { DashboardShell, type InitialNotificationsData } from "@/components/layout/dashboard-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requirePageTenantContext } from "@/lib/authorization/tenant";
+import { toClientJson } from "@/lib/serialization";
+import { listUserConnections } from "@/modules/connections/connection.service";
 import { getUserEntitlements } from "@/modules/entitlements/entitlement.service";
+import { listWorkspaceNotifications } from "@/modules/notifications/notification.service";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -36,7 +39,11 @@ function DashboardShellFallback() {
 
 async function AuthenticatedDashboardBoundary({ children }: { children: ReactNode }) {
   const ctx = await requirePageTenantContext();
-  const entitlements = await getUserEntitlements(ctx.workspaceId);
+  const [entitlements, connections, notifications] = await Promise.all([
+    getUserEntitlements(ctx.workspaceId),
+    listUserConnections(ctx.workspaceId),
+    listWorkspaceNotifications(ctx.workspaceId),
+  ]);
 
   return (
     <DashboardShell
@@ -49,6 +56,8 @@ async function AuthenticatedDashboardBoundary({ children }: { children: ReactNod
         workspaceName: ctx.workspace.name,
         planCode: entitlements.subscription.effectivePlanCode,
       }}
+      initialConnections={toClientJson(connections)}
+      initialNotifications={toClientJson<InitialNotificationsData>(notifications)}
     >
       {children}
     </DashboardShell>

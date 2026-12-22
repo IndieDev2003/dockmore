@@ -28,7 +28,7 @@ import {
 import { apiFetch } from "@/lib/api/client";
 import { formatBytes, formatDateTime } from "@/lib/utils/format";
 
-interface UsageSummaryResponse {
+export interface UsageSummaryResponse {
   plan: {
     code: string;
     name: string;
@@ -51,7 +51,7 @@ interface UsageSummaryResponse {
   };
 }
 
-interface UsageHistoryRecord {
+export interface UsageHistoryRecord {
   id: string;
   metric: string;
   quantity: number;
@@ -101,17 +101,25 @@ const METRIC_LABELS: Record<string, string> = {
   indexing_operations: "Monthly Indexed Items",
 };
 
-export function UsageView() {
+export function UsageView({
+  initialSummary,
+  initialHistory,
+}: {
+  initialSummary?: UsageSummaryResponse;
+  initialHistory?: UsageHistoryRecord[];
+}) {
   const [selectedCfAccountId, setSelectedCfAccountId] = useState("");
 
   const usageQuery = useQuery({
     queryKey: ["usage-summary"],
     queryFn: () => apiFetch<UsageSummaryResponse>("/api/v1/usage"),
+    initialData: initialSummary,
   });
 
   const historyQuery = useQuery({
     queryKey: ["usage-history"],
     queryFn: () => apiFetch<{ history: UsageHistoryRecord[] }>("/api/v1/usage/history"),
+    initialData: initialHistory ? { history: initialHistory } : undefined,
   });
 
   const cfStatusQuery = useQuery({
@@ -404,7 +412,7 @@ export function UsageView() {
                       <TableCell className="text-xs text-muted-foreground">
                         {entry.source}
                       </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
+                      <TableCell className="text-xs text-muted-foreground" suppressHydrationWarning>
                         {formatDateTime(entry.createdAt)}
                       </TableCell>
                     </TableRow>

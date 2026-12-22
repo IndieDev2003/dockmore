@@ -229,8 +229,8 @@ export function ContactForm() {
           <form.Field name="website">
             {(field) => (
               <div className="sr-only" aria-hidden="true">
-                <label htmlFor="contact-website">Website</label>
-                <input
+                <Label htmlFor="contact-website">Website</Label>
+                <Input
                   id="contact-website"
                   name="website"
                   type="text"

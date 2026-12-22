@@ -1,12 +1,8 @@
-"use client";
-
-import { useQuery } from "@tanstack/react-query";
 import { Clock, Download, FileText, Folder } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -15,10 +11,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { apiFetch } from "@/lib/api/client";
 import { formatBytes, formatRelativeDate } from "@/lib/utils/format";
 
-interface RecentItem {
+export interface RecentItem {
   id: string;
   connectionId: string;
   connectionName: string;
@@ -31,14 +26,7 @@ interface RecentItem {
   accessedAt: string;
 }
 
-export function RecentView() {
-  const { data, isLoading } = useQuery({
-    queryKey: ["recent-files"],
-    queryFn: () => apiFetch<{ items: RecentItem[] }>("/api/v1/recent"),
-  });
-
-  const items = data?.items ?? [];
-
+export function RecentView({ items }: { items: RecentItem[] }) {
   return (
     <div className="space-y-5">
       <div>
@@ -48,9 +36,7 @@ export function RecentView() {
         </p>
       </div>
 
-      {isLoading ? (
-        <Skeleton className="h-64 w-full rounded-xl" />
-      ) : items.length === 0 ? (
+      {items.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="py-14 text-center">
             <Clock className="mx-auto mb-2 size-8 text-muted-foreground" />

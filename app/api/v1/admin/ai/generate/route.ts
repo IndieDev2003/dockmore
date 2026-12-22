@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiOk, handleApiError } from "@/lib/api/handler";
 import { requireAdminPermission } from "@/lib/authorization/tenant";
 import { runAIGeneration } from "@/modules/ai/ai.service";
+import { AI_PROVIDER_IDS } from "@/providers/ai/contracts";
 
 const generateSchema = z.object({
   operation: z.enum([
@@ -18,7 +19,7 @@ const generateSchema = z.object({
   audience: z.string().max(200).optional(),
   keywords: z.string().max(300).optional(),
   instructions: z.string().max(4000).optional(),
-  provider: z.enum(["openai", "anthropic", "gemini"]).optional(),
+  provider: z.enum(AI_PROVIDER_IDS).optional(),
   model: z.string().max(120).optional(),
   maxTokens: z.number().int().min(128).max(16000).optional(),
   temperature: z.number().min(0).max(1.2).optional(),

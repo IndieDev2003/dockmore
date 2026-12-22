@@ -28,7 +28,7 @@ interface RazorpayCheckoutOptions {
   };
   notes?: Record<string, string>;
   theme?: {
-    color?: string | 'dark';
+    color?: string | "dark";
   };
   modal?: {
     ondismiss?: () => void;

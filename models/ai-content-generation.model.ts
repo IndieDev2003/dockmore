@@ -1,4 +1,5 @@
 import mongoose, { type Document, type Model, Schema } from "mongoose";
+import { AI_PROVIDER_IDS, type AIProviderId } from "@/providers/ai/contracts";
 
 export type AIOperation =
   | "outline"
@@ -11,7 +12,7 @@ export type AIOperation =
   | "help_article";
 
 export interface AIContentGenerationAttrs {
-  provider: "openai" | "anthropic" | "gemini";
+  provider: AIProviderId;
   modelName: string;
   operation: AIOperation;
   promptTemplateId: string;
@@ -40,7 +41,7 @@ const AIContentGenerationSchema = new Schema<AIContentGenerationDocument>(
     provider: {
       type: String,
       required: true,
-      enum: ["openai", "anthropic", "gemini"],
+      enum: [...AI_PROVIDER_IDS],
       index: true,
     },
     modelName: { type: String, required: true },

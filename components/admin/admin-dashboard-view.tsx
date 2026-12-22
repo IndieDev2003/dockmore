@@ -21,7 +21,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiFetch } from "@/lib/api/client";
 
-interface AdminOverview {
+export interface AdminOverview {
   periodLabel: string;
   users: { total: number; active: number; suspended: number; newRegistrations30d: number };
   workspaces: { total: number; suspended: number };
@@ -52,10 +52,11 @@ interface AdminMonitoringSnapshot {
   incidents: { failedTransfers: number; failedWebhooks: number };
 }
 
-export function AdminDashboardView() {
+export function AdminDashboardView({ initialOverview }: { initialOverview?: AdminOverview }) {
   const overviewQuery = useQuery({
     queryKey: ["admin-overview"],
     queryFn: () => apiFetch<AdminOverview>("/api/v1/admin/overview"),
+    initialData: initialOverview,
   });
 
   const monitoringQuery = useQuery({

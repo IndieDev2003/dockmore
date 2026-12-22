@@ -1,13 +1,9 @@
 import { ValidationError } from "@/lib/errors";
-import { AnthropicProviderAdapter } from "@/providers/ai/anthropic.adapter";
+import { CloudflareWorkersAIAdapter } from "@/providers/ai/cloudflare-workers-ai.adapter";
 import type { AIProvider, AIProviderId, AIProviderStatus } from "@/providers/ai/contracts";
-import { GeminiProviderAdapter } from "@/providers/ai/gemini.adapter";
-import { OpenAIProviderAdapter } from "@/providers/ai/openai.adapter";
 
 const ADAPTERS: Record<AIProviderId, AIProvider> = {
-  openai: new OpenAIProviderAdapter(),
-  anthropic: new AnthropicProviderAdapter(),
-  gemini: new GeminiProviderAdapter(),
+  cloudflare_workers_ai: new CloudflareWorkersAIAdapter(),
 };
 
 export function getAIProvider(id: AIProviderId): AIProvider {

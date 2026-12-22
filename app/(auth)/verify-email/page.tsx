@@ -1,16 +1,24 @@
-"use client";
-
 import { CheckCircle2, MailCheck } from "lucide-react";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
-function VerifyEmailContent() {
-  const searchParams = useSearchParams();
-  const status = searchParams.get("status");
+export const metadata: Metadata = {
+  title: "Verify Email",
+};
+
+interface VerifyEmailPageProps {
+  searchParams: Promise<{
+    status?: string | string[];
+  }>;
+}
+
+async function VerifyEmailContent({ searchParams }: VerifyEmailPageProps) {
+  const params = await searchParams;
+  const status = Array.isArray(params.status) ? params.status[0] : params.status;
   const isVerified = status === "verified";
 
   return (
@@ -42,10 +50,10 @@ function VerifyEmailContent() {
   );
 }
 
-export default function VerifyEmailPage() {
+export default function VerifyEmailPage({ searchParams }: VerifyEmailPageProps) {
   return (
     <Suspense fallback={<Skeleton className="h-48 w-full rounded-xl" />}>
-      <VerifyEmailContent />
+      <VerifyEmailContent searchParams={searchParams} />
     </Suspense>
   );
 }

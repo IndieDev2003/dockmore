@@ -22,7 +22,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiFetch } from "@/lib/api/client";
 import { formatBytes, formatRelativeDate } from "@/lib/utils/format";
 
-interface TransferItem {
+export interface TransferItem {
   id: string;
   sourceConnectionId: string;
   sourceConnectionName?: string;
@@ -51,13 +51,18 @@ interface TransferItem {
 
 const ACTIVE_STATUSES = new Set(["queued", "preparing", "transferring", "verifying"]);
 
-export function TransfersView() {
+export function TransfersView({
+  initialData,
+}: {
+  initialData?: { transfers: TransferItem[]; total: number };
+}) {
   const queryClient = useQueryClient();
   const [filterTab, setFilterTab] = useState<"all" | "active" | "completed" | "failed">("all");
 
   const { data, isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["transfers"],
     queryFn: () => apiFetch<{ transfers: TransferItem[]; total: number }>("/api/v1/transfers"),
+    initialData,
     refetchInterval: (query) => {
       const list = query.state.data?.transfers ?? [];
       return list.some((t) => ACTIVE_STATUSES.has(t.status)) ? 4000 : false;
@@ -177,7 +182,9 @@ export function TransfersView() {
                         <span>{job.sourceConnectionName ?? "Source"}</span>
                         <ArrowRight className="size-3" />
                         <span>{job.destinationConnectionName ?? "Destination"}</span>
-                        <span>· Started {formatRelativeDate(job.createdAt)}</span>
+                        <span suppressHydrationWarning>
+                          · Started {formatRelativeDate(job.createdAt)}
+                        </span>
                       </CardDescription>
                     </div>
                     <div className="flex items-center gap-2">

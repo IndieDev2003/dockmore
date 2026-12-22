@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
@@ -12,7 +13,6 @@ import { buildPageMetadata } from "@/lib/seo/metadata";
 import { buildArticleJsonLd } from "@/lib/seo/structured-data";
 import { formatDate } from "@/lib/utils/format";
 import { getPublishedBlogPostBySlug } from "@/modules/blogs/blog.service";
-import Image from "next/image";
 
 export async function generateMetadata({
   params,

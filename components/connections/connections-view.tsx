@@ -3,6 +3,7 @@
 import { useForm } from "@tanstack/react-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertCircle,
   AlertTriangle,
   CheckCircle2,
   Cloud,
@@ -23,6 +24,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CloudflareR2Panel } from "@/components/connections/cloudflare-r2-panel";
 import { FormFieldError } from "@/components/forms/field-error";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,7 +61,7 @@ import {
 import { formatRelativeDate, getProviderLabel } from "@/lib/utils/format";
 import type { S3Preset } from "@/lib/validation/schemas";
 
-interface ConnectionItem {
+export interface ConnectionItem {
   id: string;
   provider: string;
   name: string;
@@ -82,7 +84,7 @@ interface ConnectionItem {
   createdAt: string;
 }
 
-interface ProviderCatalogItem {
+export interface ProviderCatalogItem {
   id: string;
   provider: string;
   preset?: S3Preset;
@@ -142,7 +144,13 @@ const PRESET_DEFAULTS: Record<
   },
 };
 
-export function ConnectionsView() {
+export function ConnectionsView({
+  initialConnections,
+  initialProviders,
+}: {
+  initialConnections?: ConnectionItem[];
+  initialProviders?: ProviderCatalogItem[];
+} = {}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
@@ -195,11 +203,13 @@ export function ConnectionsView() {
   const connectionsQuery = useQuery({
     queryKey: ["connections"],
     queryFn: () => apiFetch<{ connections: ConnectionItem[] }>("/api/v1/connections"),
+    initialData: initialConnections ? { connections: initialConnections } : undefined,
   });
 
   const providersQuery = useQuery({
     queryKey: ["providers"],
     queryFn: () => apiFetch<{ providers: ProviderCatalogItem[] }>("/api/v1/connections/providers"),
+    initialData: initialProviders ? { providers: initialProviders } : undefined,
   });
 
   const createS3Mutation = useMutation({
@@ -513,9 +523,10 @@ export function ConnectionsView() {
                   </CardHeader>
                   <CardContent className="space-y-3">
                     {conn.lastError && (
-                      <div className="rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
-                        {conn.lastError}
-                      </div>
+                      <Alert variant="destructive" className="py-2">
+                        <AlertCircle />
+                        <AlertDescription className="text-xs">{conn.lastError}</AlertDescription>
+                      </Alert>
                     )}
 
                     <div className="flex flex-wrap gap-1.5">
@@ -527,11 +538,11 @@ export function ConnectionsView() {
                     </div>
 
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                      <span>
+                      <span suppressHydrationWarning>
                         Verified:{" "}
                         {conn.lastVerifiedAt ? formatRelativeDate(conn.lastVerifiedAt) : "never"}
                       </span>
-                      <span>
+                      <span suppressHydrationWarning>
                         Indexed:{" "}
                         {conn.lastSyncedAt ? formatRelativeDate(conn.lastSyncedAt) : "not yet"}
                       </span>

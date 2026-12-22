@@ -13,6 +13,7 @@ import {
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,7 +54,7 @@ function formatPlanPrice(amount: number, currency: string): string {
   }
 }
 
-interface SubscriptionDetailsResponse {
+export interface SubscriptionDetailsResponse {
   subscription: {
     planCode: string;
     effectivePlanCode: string;
@@ -73,7 +74,7 @@ interface SubscriptionDetailsResponse {
   gracePeriodDays: number;
 }
 
-interface PaymentRecord {
+export interface PaymentRecord {
   id: string;
   provider: string;
   providerPaymentId: string;
@@ -85,7 +86,7 @@ interface PaymentRecord {
   createdAt: string;
 }
 
-interface InvoiceRecord {
+export interface InvoiceRecord {
   id: string;
   provider: string;
   providerInvoiceId: string;
@@ -98,7 +99,15 @@ interface InvoiceRecord {
   issuedAt: string;
 }
 
-export function BillingView() {
+export function BillingView({
+  initialSubscription,
+  initialPayments,
+  initialInvoices,
+}: {
+  initialSubscription?: SubscriptionDetailsResponse;
+  initialPayments?: PaymentRecord[];
+  initialInvoices?: InvoiceRecord[];
+} = {}) {
   const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const [interval, setInterval] = useState<"monthly" | "yearly">("monthly");
@@ -124,16 +133,19 @@ export function BillingView() {
   const subQuery = useQuery({
     queryKey: ["billing-subscription"],
     queryFn: () => apiFetch<SubscriptionDetailsResponse>("/api/v1/billing/subscription"),
+    initialData: initialSubscription,
   });
 
   const paymentsQuery = useQuery({
     queryKey: ["billing-payments"],
     queryFn: () => apiFetch<{ payments: PaymentRecord[] }>("/api/v1/billing/payments"),
+    initialData: initialPayments ? { payments: initialPayments } : undefined,
   });
 
   const invoicesQuery = useQuery({
     queryKey: ["billing-invoices"],
     queryFn: () => apiFetch<{ invoices: InvoiceRecord[] }>("/api/v1/billing/invoices"),
+    initialData: initialInvoices ? { invoices: initialInvoices } : undefined,
   });
 
   const checkoutMutation = useMutation({
@@ -282,11 +294,14 @@ export function BillingView() {
         </CardHeader>
         {subscription.inGracePeriod && subscription.gracePeriodEndsAt && (
           <CardContent className="pt-0">
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-              Your recent payment failed. You are currently in a grace period until{" "}
-              <strong>{subscription.gracePeriodEndsAt.slice(0, 10)}</strong>. Update your payment
-              method in the Billing Portal to prevent downgrade to Free.
-            </div>
+            <Alert variant="destructive">
+              <AlertTriangle />
+              <AlertDescription className="text-xs">
+                Your recent payment failed. You are currently in a grace period until{" "}
+                <strong>{subscription.gracePeriodEndsAt.slice(0, 10)}</strong>. Update your payment
+                method in the Billing Portal to prevent downgrade to Free.
+              </AlertDescription>
+            </Alert>
           </CardContent>
         )}
       </Card>
@@ -423,7 +438,7 @@ export function BillingView() {
                 <TableBody>
                   {payments.map((pay) => (
                     <TableRow key={pay.id}>
-                      <TableCell className="text-xs">
+                      <TableCell className="text-xs" suppressHydrationWarning>
                         {formatDateTime(pay.paidAt ?? pay.createdAt)}
                       </TableCell>
                       <TableCell className="text-xs font-medium">

@@ -17,6 +17,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { OAuthProviderIcon } from "@/components/auth/oauth-provider-icon";
 import { FormFieldError } from "@/components/forms/field-error";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -327,9 +328,12 @@ export function CloudflareR2Panel({ onConnectBucketToExplorer }: CloudflareR2Pan
           </CardHeader>
           <CardContent className="space-y-2 text-xs text-muted-foreground">
             <p>
-              Set <code>CLOUDFLARE_CLIENT_ID</code> and <code>CLOUDFLARE_CLIENT_SECRET</code> in the
-              server environment and register callback URL{" "}
-              <code>/api/auth/callback/storage_cloudflare_r2</code>.
+              Set <code>CLOUDFLARE_CLIENT_ID</code> in the server environment and register callback
+              URL <code>/api/auth/callback/storage_cloudflare_r2</code>.{" "}
+              <code>CLOUDFLARE_CLIENT_SECRET</code> is optional for public PKCE (<code>none</code>)
+              clients; set <code>CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD</code> to{" "}
+              <code>client_secret_basic</code>, <code>client_secret_post</code>, or{" "}
+              <code>none</code> to override the default.
             </p>
             <p>
               You can still connect existing R2 buckets anytime using the{" "}
@@ -386,17 +390,23 @@ export function CloudflareR2Panel({ onConnectBucketToExplorer }: CloudflareR2Pan
           </CardHeader>
           <CardContent className="space-y-4">
             {status.accountLoadError && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-                <span>{status.accountLoadError}</span>
-                <Button
-                  variant="outline"
-                  size="xs"
-                  onClick={handleConnectCloudflare}
-                  disabled={connecting}
-                >
-                  Reconnect Cloudflare
-                </Button>
-              </div>
+              <Alert
+                variant="destructive"
+                className="items-center has-data-[slot=alert-action]:pr-2.5 sm:has-data-[slot=alert-action]:pr-44"
+              >
+                <AlertTriangle />
+                <AlertDescription className="text-xs">{status.accountLoadError}</AlertDescription>
+                <AlertAction className="static col-span-full mt-2 sm:absolute sm:top-1/2 sm:right-2.5 sm:mt-0 sm:-translate-y-1/2">
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={handleConnectCloudflare}
+                    disabled={connecting}
+                  >
+                    Reconnect Cloudflare
+                  </Button>
+                </AlertAction>
+              </Alert>
             )}
 
             {bucketsQuery.isLoading ? (
@@ -406,16 +416,22 @@ export function CloudflareR2Panel({ onConnectBucketToExplorer }: CloudflareR2Pan
                 <Skeleton className="h-28 rounded-lg" />
               </div>
             ) : bucketsQuery.isError ? (
-              <div className="flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
-                <span>
+              <Alert
+                variant="destructive"
+                className="items-center has-data-[slot=alert-action]:pr-2.5 sm:has-data-[slot=alert-action]:pr-24"
+              >
+                <AlertTriangle />
+                <AlertDescription className="text-xs">
                   {bucketsQuery.error instanceof Error
                     ? bucketsQuery.error.message
                     : "Could not load R2 buckets"}
-                </span>
-                <Button variant="outline" size="xs" onClick={() => bucketsQuery.refetch()}>
-                  Retry
-                </Button>
-              </div>
+                </AlertDescription>
+                <AlertAction className="static col-span-full mt-2 sm:absolute sm:top-1/2 sm:right-2.5 sm:mt-0 sm:-translate-y-1/2">
+                  <Button variant="outline" size="xs" onClick={() => bucketsQuery.refetch()}>
+                    Retry
+                  </Button>
+                </AlertAction>
+              </Alert>
             ) : bucketsQuery.data ? (
               <>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

@@ -9,7 +9,11 @@ import { AIPromptTemplateModel } from "@/models/ai-prompt-template.model";
 import { AISettingsModel } from "@/models/ai-settings.model";
 import { recordActivity } from "@/modules/activity/activity.service";
 import { DEFAULT_AI_PROMPTS, renderPromptTemplate } from "@/modules/ai/prompts";
-import type { AIProviderId } from "@/providers/ai/contracts";
+import {
+  type AIProviderId,
+  DEFAULT_WORKERS_AI_ALLOWED_MODELS,
+  DEFAULT_WORKERS_AI_MODEL,
+} from "@/providers/ai/contracts";
 import { getAIProvider, listAIProviderStatuses } from "@/providers/ai/registry";
 
 export async function getAISettings() {
@@ -18,16 +22,28 @@ export async function getAISettings() {
   if (!doc) {
     const created = await AISettingsModel.create({
       singletonKey: "default",
-      defaultProvider: (process.env.AI_DEFAULT_PROVIDER as AIProviderId | undefined) ?? "openai",
-      defaultModel: process.env.OPENAI_DEFAULT_MODEL?.trim() || "gpt-4o-mini",
+      defaultProvider: "cloudflare_workers_ai",
+      defaultModel: process.env.CLOUDFLARE_AI_DEFAULT_MODEL?.trim() || DEFAULT_WORKERS_AI_MODEL,
+      allowedModels: [...DEFAULT_WORKERS_AI_ALLOWED_MODELS],
     });
     doc = created.toObject();
   }
 
+  // Normalize pre-migration settings documents that still point at removed providers/models.
+  const defaultProvider: AIProviderId =
+    doc.defaultProvider === "cloudflare_workers_ai" ? doc.defaultProvider : "cloudflare_workers_ai";
+  const defaultModel = doc.defaultModel?.startsWith("@cf/")
+    ? doc.defaultModel
+    : process.env.CLOUDFLARE_AI_DEFAULT_MODEL?.trim() || DEFAULT_WORKERS_AI_MODEL;
+  const allowedModels =
+    doc.allowedModels.length > 0 && !doc.allowedModels.some((m) => m.startsWith("@cf/"))
+      ? [...DEFAULT_WORKERS_AI_ALLOWED_MODELS]
+      : doc.allowedModels;
+
   return {
-    defaultProvider: doc.defaultProvider,
-    defaultModel: doc.defaultModel,
-    allowedModels: doc.allowedModels,
+    defaultProvider,
+    defaultModel,
+    allowedModels,
     maxOutputTokens: doc.maxOutputTokens,
     monthlyTokenBudget: doc.monthlyTokenBudget,
     monthlyCostBudgetUsd: doc.monthlyCostBudgetUsd,
@@ -61,7 +77,7 @@ export async function updateAISettings(
     userId: adminUserId,
     action: "admin.ai.settings_updated",
     resourceType: "ai",
-    resourceName: doc?.defaultProvider ?? "openai",
+    resourceName: doc?.defaultProvider ?? "cloudflare_workers_ai",
     status: "success",
     details: {
       defaultProvider: doc?.defaultProvider,
@@ -267,7 +283,7 @@ export async function runAIGeneration(params: {
 
   const providerId = params.provider ?? settings.defaultProvider;
   const provider = getAIProvider(providerId);
-  const modelName = params.model?.trim() || provider.getDefaultModel();
+  const modelName = params.model?.trim() || settings.defaultModel || provider.getDefaultModel();
 
   if (settings.allowedModels.length > 0 && !settings.allowedModels.includes(modelName)) {
     throw new ValidationError(

@@ -19,7 +19,7 @@ import {
 import { apiFetch } from "@/lib/api/client";
 import { formatBytes, formatRelativeDate, getProviderLabel } from "@/lib/utils/format";
 
-interface FavoriteItem {
+export interface FavoriteItem {
   id: string;
   connectionId: string;
   connectionName: string;
@@ -34,12 +34,13 @@ interface FavoriteItem {
   favoritedAt: string;
 }
 
-export function FavoritesView() {
+export function FavoritesView({ initialItems }: { initialItems?: FavoriteItem[] }) {
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({
     queryKey: ["favorites"],
     queryFn: () => apiFetch<{ items: FavoriteItem[] }>("/api/v1/favorites"),
+    initialData: initialItems ? { items: initialItems } : undefined,
   });
 
   const removeMutation = useMutation({
@@ -115,7 +116,7 @@ export function FavoritesView() {
                   <TableCell className="text-muted-foreground">
                     {item.isFolder ? "—" : formatBytes(item.size)}
                   </TableCell>
-                  <TableCell className="text-muted-foreground">
+                  <TableCell className="text-muted-foreground" suppressHydrationWarning>
                     {formatRelativeDate(item.favoritedAt)}
                   </TableCell>
                   <TableCell className="text-right space-x-1">

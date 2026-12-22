@@ -6,6 +6,27 @@ import {
 
 export type OAuthEnvSource = Record<string, string | undefined>;
 
+export const CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHODS = [
+  "client_secret_basic",
+  "client_secret_post",
+  "none",
+] as const;
+
+export type CloudflareTokenEndpointAuthMethod =
+  (typeof CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHODS)[number];
+
+export type CloudflareOAuthClientConfig =
+  | {
+      clientId: string;
+      clientSecret: string;
+      tokenEndpointAuth: { method: "client_secret_basic" | "client_secret_post" };
+    }
+  | {
+      clientId: string;
+      clientSecret?: undefined;
+      tokenEndpointAuth: { method: "none" };
+    };
+
 export interface DockMoreSocialProvidersConfig {
   google?: {
     clientId: string;
@@ -22,11 +43,7 @@ export interface DockMoreSocialProvidersConfig {
     tenantId: string;
     prompt: "select_account";
   };
-  cloudflare?: {
-    clientId: string;
-    clientSecret: string;
-    tokenEndpointAuth: { method: "client_secret_basic" };
-  };
+  cloudflare?: CloudflareOAuthClientConfig;
 }
 
 function readTrimmed(env: OAuthEnvSource, key: string): string | undefined {
@@ -75,16 +92,73 @@ function resolveMicrosoftCredentials(env: OAuthEnvSource) {
   return { clientId, clientSecret, tenantId };
 }
 
-function resolveCloudflareCredentials(env: OAuthEnvSource) {
-  const clientId =
-    readTrimmed(env, "AUTH_CLOUDFLARE_CLIENT_ID") ?? readTrimmed(env, "CLOUDFLARE_CLIENT_ID");
-  const clientSecret =
-    readTrimmed(env, "AUTH_CLOUDFLARE_CLIENT_SECRET") ??
-    readTrimmed(env, "CLOUDFLARE_CLIENT_SECRET");
-  if (!clientId || !clientSecret) {
+function isCloudflareTokenEndpointAuthMethod(
+  value: string,
+): value is CloudflareTokenEndpointAuthMethod {
+  return (CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHODS as readonly string[]).includes(value);
+}
+
+function resolveCloudflareClientAuth(params: {
+  clientId: string | undefined;
+  clientSecret: string | undefined;
+  authMethod: string | undefined;
+}): CloudflareOAuthClientConfig | null {
+  if (!params.clientId) {
     return null;
   }
-  return { clientId, clientSecret };
+
+  let method: CloudflareTokenEndpointAuthMethod;
+  if (params.authMethod) {
+    const normalized = params.authMethod.toLowerCase();
+    if (!isCloudflareTokenEndpointAuthMethod(normalized)) {
+      return null;
+    }
+    method = normalized;
+  } else {
+    method = params.clientSecret ? "client_secret_basic" : "none";
+  }
+
+  if (method === "none") {
+    return {
+      clientId: params.clientId,
+      tokenEndpointAuth: { method: "none" },
+    };
+  }
+
+  if (!params.clientSecret) {
+    return null;
+  }
+
+  return {
+    clientId: params.clientId,
+    clientSecret: params.clientSecret,
+    tokenEndpointAuth: { method },
+  };
+}
+
+export function resolveCloudflareR2OAuthClient(
+  env: OAuthEnvSource = process.env,
+): CloudflareOAuthClientConfig | null {
+  return resolveCloudflareClientAuth({
+    clientId: readTrimmed(env, "CLOUDFLARE_CLIENT_ID"),
+    clientSecret: readTrimmed(env, "CLOUDFLARE_CLIENT_SECRET"),
+    authMethod: readTrimmed(env, "CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD"),
+  });
+}
+
+function resolveCloudflareSocialAuthClient(
+  env: OAuthEnvSource,
+): CloudflareOAuthClientConfig | null {
+  const dedicatedClientId = readTrimmed(env, "AUTH_CLOUDFLARE_CLIENT_ID");
+  if (dedicatedClientId) {
+    // Keep dedicated social auth isolated so a public PKCE app never inherits R2's secret/method.
+    return resolveCloudflareClientAuth({
+      clientId: dedicatedClientId,
+      clientSecret: readTrimmed(env, "AUTH_CLOUDFLARE_CLIENT_SECRET"),
+      authMethod: readTrimmed(env, "AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD"),
+    });
+  }
+  return resolveCloudflareR2OAuthClient(env);
 }
 
 export function buildBetterAuthSocialProviders(
@@ -119,13 +193,9 @@ export function buildBetterAuthSocialProviders(
     };
   }
 
-  const cloudflareCreds = resolveCloudflareCredentials(env);
-  if (cloudflareCreds) {
-    socialProviders.cloudflare = {
-      clientId: cloudflareCreds.clientId,
-      clientSecret: cloudflareCreds.clientSecret,
-      tokenEndpointAuth: { method: "client_secret_basic" },
-    };
+  const cloudflareClient = resolveCloudflareSocialAuthClient(env);
+  if (cloudflareClient) {
+    socialProviders.cloudflare = cloudflareClient;
   }
 
   return socialProviders;
@@ -145,7 +215,7 @@ export function getEnabledAuthOAuthProviders(
   if (resolveMicrosoftCredentials(env)) {
     enabled.push({ id: "microsoft", name: AUTH_OAUTH_PROVIDER_LABELS.microsoft });
   }
-  if (resolveCloudflareCredentials(env)) {
+  if (resolveCloudflareSocialAuthClient(env)) {
     enabled.push({ id: "cloudflare", name: AUTH_OAUTH_PROVIDER_LABELS.cloudflare });
   }
 

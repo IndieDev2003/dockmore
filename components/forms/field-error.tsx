@@ -1,5 +1,3 @@
-"use client";
-
 export function extractFieldError(errors: unknown[]): string | null {
   for (const err of errors) {
     if (typeof err === "string" && err.trim().length > 0) {

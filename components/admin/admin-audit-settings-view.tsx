@@ -1,12 +1,8 @@
-"use client";
-
-import { useQuery } from "@tanstack/react-query";
 import { Activity, Settings } from "lucide-react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -16,10 +12,9 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { SITE_CONFIG } from "@/config/site";
-import { apiFetch } from "@/lib/api/client";
 import { formatDateTime } from "@/lib/utils/format";
 
-interface AdminAuditLogItem {
+export interface AdminAuditLogItem {
   id: string;
   userId: string;
   workspaceId: string | null;
@@ -30,14 +25,7 @@ interface AdminAuditLogItem {
   createdAt: string;
 }
 
-export function AdminAuditLogsView() {
-  const query = useQuery({
-    queryKey: ["admin-audit-logs"],
-    queryFn: () => apiFetch<{ logs: AdminAuditLogItem[] }>("/api/v1/admin/audit-logs?limit=100"),
-  });
-
-  const logs = query.data?.logs ?? [];
-
+export function AdminAuditLogsView({ logs }: { logs: AdminAuditLogItem[] }) {
   return (
     <div className="space-y-6">
       <div>
@@ -55,41 +43,37 @@ export function AdminAuditLogsView() {
           <CardTitle className="text-base">Recent Audit Events ({logs.length})</CardTitle>
         </CardHeader>
         <CardContent>
-          {query.isLoading ? (
-            <Skeleton className="h-64 w-full" />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Action</TableHead>
-                  <TableHead>Resource</TableHead>
-                  <TableHead>Actor</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Timestamp</TableHead>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Action</TableHead>
+                <TableHead>Resource</TableHead>
+                <TableHead>Actor</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Timestamp</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {logs.map((log) => (
+                <TableRow key={log.id}>
+                  <TableCell className="text-xs font-medium">{log.action}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {log.resourceType}
+                    {log.resourceName ? ` · ${log.resourceName}` : ""}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{log.userId}</TableCell>
+                  <TableCell>
+                    <Badge variant={log.status === "success" ? "secondary" : "destructive"}>
+                      {log.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    {formatDateTime(log.createdAt)}
+                  </TableCell>
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {logs.map((log) => (
-                  <TableRow key={log.id}>
-                    <TableCell className="text-xs font-medium">{log.action}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {log.resourceType}
-                      {log.resourceName ? ` · ${log.resourceName}` : ""}
-                    </TableCell>
-                    <TableCell className="font-mono text-xs">{log.userId}</TableCell>
-                    <TableCell>
-                      <Badge variant={log.status === "success" ? "secondary" : "destructive"}>
-                        {log.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground">
-                      {formatDateTime(log.createdAt)}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+              ))}
+            </TableBody>
+          </Table>
         </CardContent>
       </Card>
     </div>

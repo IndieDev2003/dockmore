@@ -25,7 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { apiFetch } from "@/lib/api/client";
 import { formatBytes, formatRelativeDate, getProviderLabel } from "@/lib/utils/format";
 
-interface DashboardResponse {
+export interface DashboardResponse {
   stats: {
     totalConnections: number;
     activeConnections: number;
@@ -97,12 +97,13 @@ interface DashboardResponse {
   }>;
 }
 
-export function DashboardView() {
+export function DashboardView({ initialData }: { initialData?: DashboardResponse }) {
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ["dashboard"],
     queryFn: () => apiFetch<DashboardResponse>("/api/v1/dashboard"),
+    initialData,
   });
 
   const dismissOnboardingMutation = useMutation({
@@ -252,7 +253,7 @@ export function DashboardView() {
             </CardDescription>
             <CardTitle className="text-2xl">{stats.totalIndexedFiles.toLocaleString()}</CardTitle>
           </CardHeader>
-          <CardContent className="text-xs text-muted-foreground">
+          <CardContent className="text-xs text-muted-foreground" suppressHydrationWarning>
             {formatBytes(stats.totalIndexedBytes)} indexed · Last sync{" "}
             {stats.lastSyncedAt ? formatRelativeDate(stats.lastSyncedAt) : "never"}
           </CardContent>
@@ -429,7 +430,7 @@ export function DashboardView() {
                         {indexedFileCount.toLocaleString()} indexed files (
                         {formatBytes(indexedBytes)})
                       </span>
-                      <span>
+                      <span suppressHydrationWarning>
                         Synced{" "}
                         {connection.lastSyncedAt
                           ? formatRelativeDate(connection.lastSyncedAt)
@@ -478,7 +479,10 @@ export function DashboardView() {
                         </p>
                       </div>
                     </div>
-                    <span className="shrink-0 text-xs text-muted-foreground">
+                    <span
+                      className="shrink-0 text-xs text-muted-foreground"
+                      suppressHydrationWarning
+                    >
                       {formatRelativeDate(item.accessedAt)}
                     </span>
                   </li>
@@ -518,7 +522,10 @@ export function DashboardView() {
                       <Badge variant={entry.status === "success" ? "secondary" : "destructive"}>
                         {entry.status}
                       </Badge>
-                      <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <span
+                        className="flex items-center gap-1 text-xs text-muted-foreground"
+                        suppressHydrationWarning
+                      >
                         <Clock className="size-3" />
                         {formatRelativeDate(entry.createdAt)}
                       </span>

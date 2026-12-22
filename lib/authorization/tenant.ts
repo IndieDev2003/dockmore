@@ -1,5 +1,6 @@
 import type mongoose from "mongoose";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { type AuthenticatedUser, getServerSession, requireSession } from "@/lib/auth/session";
 import {
   type AdminCapability,
@@ -77,10 +78,10 @@ export async function requireTenantContext(request?: Request): Promise<TenantCon
   };
 }
 
-export async function requirePageTenantContext(): Promise<TenantContext> {
+const resolvePageTenantContext = cache(async (): Promise<TenantContext | null> => {
   const sessionCtx = await getServerSession();
   if (!sessionCtx) {
-    redirect("/login");
+    return null;
   }
   const { profile, workspace } = await ensureUserBootstrap(sessionCtx.user);
   return {
@@ -91,6 +92,14 @@ export async function requirePageTenantContext(): Promise<TenantContext> {
     workspaceId: workspace._id,
     workspaceIdStr: workspace._id.toString(),
   };
+});
+
+export async function requirePageTenantContext(): Promise<TenantContext> {
+  const ctx = await resolvePageTenantContext();
+  if (!ctx) {
+    redirect("/login");
+  }
+  return ctx;
 }
 
 export async function requireAdminContext(request?: Request): Promise<TenantContext> {

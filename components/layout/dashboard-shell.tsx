@@ -15,7 +15,6 @@ import {
   LayoutDashboard,
   LifeBuoy,
   LogOut,
-  Menu,
   Moon,
   Search,
   Settings,
@@ -50,8 +49,24 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarSeparator,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar";
 import { apiFetch } from "@/lib/api/client";
 import { signOut } from "@/lib/auth/auth-client";
 import { isAdminRole } from "@/lib/authorization/admin-rbac";
@@ -77,7 +92,7 @@ interface ConnectionSummary {
   providerConfig?: { preset?: string };
 }
 
-interface NotificationItem {
+export interface NotificationItem {
   id: string;
   type: string;
   title: string;
@@ -86,6 +101,11 @@ interface NotificationItem {
   read: boolean;
   actionUrl?: string;
   createdAt: string;
+}
+
+export interface InitialNotificationsData {
+  notifications: NotificationItem[];
+  unreadCount: number;
 }
 
 const WORKSPACE_NAV = [
@@ -107,222 +127,218 @@ const ACCOUNT_NAV = [
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
-function SidebarContent({
-  onNavigate,
+function DashboardSidebarNav({
   connections,
   user,
 }: {
-  onNavigate?: () => void;
   connections: ConnectionSummary[];
   user: ShellUser;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { isMobile, setOpenMobile } = useSidebar();
   const activeConnectionId = searchParams.get("connectionId");
 
+  function handleNavigate() {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  }
+
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center justify-between gap-2 border-b px-4">
-        <Link
-          href="/dashboard"
-          onClick={onNavigate}
-          className="flex items-center gap-2 font-semibold tracking-tight"
-        >
-          <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Cloud className="size-4" />
-          </span>
-          <span>DockMore</span>
-        </Link>
-        <Badge variant="outline" className="uppercase text-[10px]">
-          {user.planCode}
-        </Badge>
-      </div>
+    <>
+      <SidebarHeader className="border-b p-0">
+        <div className="flex h-14 items-center justify-between gap-2 px-4 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-2">
+          <Link
+            href="/dashboard"
+            onClick={handleNavigate}
+            className="flex items-center gap-2 font-semibold tracking-tight"
+          >
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Cloud className="size-4" />
+            </span>
+            <span className="group-data-[collapsible=icon]:hidden">DockMore</span>
+          </Link>
+          <Badge
+            variant="outline"
+            className="text-[10px] uppercase group-data-[collapsible=icon]:hidden"
+          >
+            {user.planCode}
+          </Badge>
+        </div>
 
-      <div className="border-b px-4 py-2">
-        <p className="truncate text-xs font-medium text-foreground">{user.workspaceName}</p>
-        <p className="text-[11px] text-muted-foreground">Personal Workspace</p>
-      </div>
+        <div className="border-t px-4 py-2 group-data-[collapsible=icon]:hidden">
+          <p className="truncate text-xs font-medium text-foreground">{user.workspaceName}</p>
+          <p className="text-[11px] text-muted-foreground">Personal Workspace</p>
+        </div>
+      </SidebarHeader>
 
-      <ScrollArea className="flex-1 px-3 py-4">
-        <div className="space-y-5">
-          <div>
-            <p className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Workspace
-            </p>
-            <nav className="space-y-0.5" aria-label="Workspace navigation">
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupLabel>Workspace</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
               {WORKSPACE_NAV.map((item) => {
                 const isActive =
                   pathname === item.href && (item.href !== "/explorer" || !activeConnectionId);
                 return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={onNavigate}
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors",
-                      isActive
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                    )}
-                  >
-                    <item.icon className="size-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </Link>
+                  <SidebarMenuItem key={item.href}>
+                    <SidebarMenuButton
+                      isActive={isActive}
+                      tooltip={item.label}
+                      render={<Link href={item.href} onClick={handleNavigate} />}
+                    >
+                      <item.icon />
+                      <span>{item.label}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
                 );
               })}
-            </nav>
-          </div>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
-          <div>
-            <p className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Storage
-            </p>
-            <nav className="space-y-0.5" aria-label="Storage navigation">
-              <Link
-                href="/connections"
-                onClick={onNavigate}
-                className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors",
-                  pathname === "/connections"
-                    ? "bg-accent text-accent-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                <HardDrive className="size-4 shrink-0" />
-                <span>Connections</span>
+        <SidebarGroup>
+          <SidebarGroupLabel>Storage</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  isActive={pathname === "/connections"}
+                  tooltip="Connections"
+                  render={<Link href="/connections" onClick={handleNavigate} />}
+                >
+                  <HardDrive />
+                  <span>Connections</span>
+                </SidebarMenuButton>
                 {connections.length > 0 && (
-                  <Badge variant="secondary" className="ml-auto h-5 px-1.5 text-[10px]">
-                    {connections.length}
-                  </Badge>
+                  <SidebarMenuBadge>{connections.length}</SidebarMenuBadge>
                 )}
-              </Link>
+              </SidebarMenuItem>
 
               {connections.map((conn) => {
                 const isSelected = pathname === "/explorer" && activeConnectionId === conn.id;
+                const providerTitle = `${getProviderLabel(conn.provider, conn.providerConfig?.preset)} (${conn.status})`;
                 return (
-                  <Link
-                    key={conn.id}
-                    href={`/explorer?connectionId=${encodeURIComponent(conn.id)}`}
-                    onClick={onNavigate}
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm transition-colors",
-                      isSelected
-                        ? "bg-accent font-medium text-accent-foreground"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                    )}
-                  >
-                    <Database className="size-3.5 shrink-0" />
-                    <span className="truncate">{conn.name}</span>
-                    <span
-                      className={cn(
-                        "ml-auto size-2 shrink-0 rounded-full",
-                        conn.status === "active"
-                          ? "bg-emerald-500"
-                          : conn.status === "expired" || conn.status === "reauthorization_required"
-                            ? "bg-amber-500"
-                            : "bg-destructive",
-                      )}
-                      title={`${getProviderLabel(conn.provider, conn.providerConfig?.preset)} (${conn.status})`}
-                    />
-                  </Link>
+                  <SidebarMenuItem key={conn.id}>
+                    <SidebarMenuButton
+                      isActive={isSelected}
+                      tooltip={conn.name}
+                      render={
+                        <Link
+                          href={`/explorer?connectionId=${encodeURIComponent(conn.id)}`}
+                          onClick={handleNavigate}
+                        />
+                      }
+                    >
+                      <Database />
+                      <span className="min-w-0 flex-1 truncate">{conn.name}</span>
+                      <span
+                        className={cn(
+                          "ml-auto size-2 shrink-0 rounded-full group-data-[collapsible=icon]:hidden",
+                          conn.status === "active"
+                            ? "bg-emerald-500"
+                            : conn.status === "expired" ||
+                                conn.status === "reauthorization_required"
+                              ? "bg-amber-500"
+                              : "bg-destructive",
+                        )}
+                        title={providerTitle}
+                      />
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
                 );
               })}
-            </nav>
-          </div>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
-          <div>
-            <p className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Operations
-            </p>
-            <nav className="space-y-0.5" aria-label="Operations navigation">
-              {OPERATIONS_NAV.map((item) => {
-                const isActive = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={onNavigate}
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors",
-                      isActive
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                    )}
+        <SidebarGroup>
+          <SidebarGroupLabel>Operations</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {OPERATIONS_NAV.map((item) => (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton
+                    isActive={pathname === item.href}
+                    tooltip={item.label}
+                    render={<Link href={item.href} onClick={handleNavigate} />}
                   >
-                    <item.icon className="size-4 shrink-0" />
+                    <item.icon />
                     <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
-          <Separator />
+        <SidebarSeparator />
 
-          <div>
-            <p className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Account &amp; Billing
-            </p>
-            <nav className="space-y-0.5" aria-label="Account navigation">
-              {ACCOUNT_NAV.map((item) => {
-                const isActive = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={onNavigate}
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors",
-                      isActive
-                        ? "bg-accent text-accent-foreground"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                    )}
+        <SidebarGroup>
+          <SidebarGroupLabel>Account &amp; Billing</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {ACCOUNT_NAV.map((item) => (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton
+                    isActive={pathname === item.href}
+                    tooltip={item.label}
+                    render={<Link href={item.href} onClick={handleNavigate} />}
                   >
-                    <item.icon className="size-4 shrink-0" />
+                    <item.icon />
                     <span>{item.label}</span>
-                  </Link>
-                );
-              })}
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
 
               {isAdminRole(user.role) && (
-                <Link
-                  href="/admin"
-                  onClick={onNavigate}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm font-medium transition-colors",
-                    pathname.startsWith("/admin")
-                      ? "bg-accent text-accent-foreground"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                  )}
-                >
-                  <ShieldAlert className="size-4 shrink-0" />
-                  <span>Admin Console</span>
-                </Link>
+                <SidebarMenuItem>
+                  <SidebarMenuButton
+                    isActive={pathname.startsWith("/admin")}
+                    tooltip="Admin Console"
+                    render={<Link href="/admin" onClick={handleNavigate} />}
+                  >
+                    <ShieldAlert />
+                    <span>Admin Console</span>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
               )}
-            </nav>
-          </div>
-        </div>
-      </ScrollArea>
-    </div>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
+    </>
   );
 }
 
-export function DashboardShell({ user, children }: { user: ShellUser; children: ReactNode }) {
+export function DashboardShell({
+  user,
+  children,
+  initialConnections,
+  initialNotifications,
+}: {
+  user: ShellUser;
+  children: ReactNode;
+  initialConnections?: ConnectionSummary[];
+  initialNotifications?: InitialNotificationsData;
+}) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { setTheme, resolvedTheme } = useTheme();
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [quickSearch, setQuickSearch] = useState("");
 
   const { data: connectionsData } = useQuery({
     queryKey: ["connections"],
     queryFn: () => apiFetch<{ connections: ConnectionSummary[] }>("/api/v1/connections"),
+    initialData: initialConnections ? { connections: initialConnections } : undefined,
   });
 
   const notificationsQuery = useQuery({
     queryKey: ["notifications"],
     queryFn: () =>
       apiFetch<{ notifications: NotificationItem[]; unreadCount: number }>("/api/v1/notifications"),
+    initialData: initialNotifications,
   });
 
   const markReadMutation = useMutation({
@@ -368,45 +384,17 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
   }
 
   return (
-    <div className="flex min-h-screen bg-background">
-      {/* Desktop sidebar */}
-      <aside className="hidden w-60 shrink-0 border-r bg-sidebar text-sidebar-foreground md:block">
-        <div className="sticky top-0 h-screen">
-          <Suspense fallback={null}>
-            <SidebarContent connections={connections} user={user} />
-          </Suspense>
-        </div>
-      </aside>
+    <SidebarProvider>
+      <Sidebar collapsible="icon">
+        <Suspense fallback={null}>
+          <DashboardSidebarNav connections={connections} user={user} />
+        </Suspense>
+        <SidebarRail />
+      </Sidebar>
 
-      {/* Main area */}
-      <div className="flex min-w-0 flex-1 flex-col">
+      <SidebarInset className="min-w-0">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b bg-background/85 px-4 backdrop-blur-md">
-          <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-            <SheetTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="md:hidden"
-                  aria-label="Open menu"
-                />
-              }
-            >
-              <Menu className="size-4" />
-            </SheetTrigger>
-            <SheetContent side="left" className="w-64 p-0">
-              <SheetHeader className="sr-only">
-                <SheetTitle>Navigation</SheetTitle>
-              </SheetHeader>
-              <Suspense fallback={null}>
-                <SidebarContent
-                  connections={connections}
-                  user={user}
-                  onNavigate={() => setMobileOpen(false)}
-                />
-              </Suspense>
-            </SheetContent>
-          </Sheet>
+          <SidebarTrigger aria-label="Toggle navigation sidebar" />
 
           <form onSubmit={handleQuickSearchSubmit} className="relative max-w-md flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -462,28 +450,32 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
                   ) : (
                     <div className="divide-y">
                       {notifications.map((n) => (
-                        <button
+                        <Button
                           key={n.id}
                           type="button"
+                          variant="ghost"
                           onClick={() => {
                             if (!n.read) markReadMutation.mutate(n.id);
                             if (n.actionUrl) router.push(n.actionUrl);
                           }}
                           className={cn(
-                            "flex w-full flex-col gap-0.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/60",
+                            "h-auto w-full flex-col items-stretch justify-start gap-0.5 whitespace-normal rounded-none px-3 py-2.5 text-left font-normal",
                             !n.read && "bg-accent/30",
                           )}
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex w-full items-center justify-between gap-2">
                             <span className="truncate text-xs font-medium text-foreground">
                               {n.title}
                             </span>
-                            <span className="shrink-0 text-[10px] text-muted-foreground">
+                            <span
+                              className="shrink-0 text-[10px] text-muted-foreground"
+                              suppressHydrationWarning
+                            >
                               {formatRelativeDate(n.createdAt)}
                             </span>
                           </div>
                           <p className="line-clamp-2 text-xs text-muted-foreground">{n.message}</p>
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   )}
@@ -548,8 +540,8 @@ export function DashboardShell({ user, children }: { user: ShellUser; children: 
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 overflow-x-hidden p-4 sm:p-6">{children}</main>
-      </div>
-    </div>
+        <div className="min-w-0 flex-1 overflow-x-hidden p-4 sm:p-6">{children}</div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

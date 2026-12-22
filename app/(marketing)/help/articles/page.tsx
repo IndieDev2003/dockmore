@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buildPageMetadata } from "@/lib/seo/metadata";
 import { listPublicHelpArticles } from "@/modules/help/help.service";
@@ -32,9 +33,9 @@ async function HelpArticlesList({
     <div className="space-y-6">
       <search>
         <form action="/help/articles" method="GET" className="flex flex-wrap gap-2">
-          <label htmlFor="kb-search" className="sr-only">
+          <Label htmlFor="kb-search" className="sr-only">
             Search knowledge base
-          </label>
+          </Label>
           <div className="relative min-w-60 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input

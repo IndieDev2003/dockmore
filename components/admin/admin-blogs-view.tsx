@@ -323,15 +323,16 @@ export function AdminBlogsView() {
               <p className="text-xs text-muted-foreground">No blog posts match this filter.</p>
             ) : (
               posts.map((post) => (
-                <button
+                <Button
                   key={post.id}
                   type="button"
+                  variant="ghost"
                   onClick={() => loadPostIntoEditor(post)}
-                  className={`w-full rounded-lg border p-2.5 text-left text-xs transition-colors ${
+                  className={`h-auto w-full flex-col items-stretch justify-start gap-1 whitespace-normal rounded-lg border p-2.5 text-left text-xs font-normal ${
                     editingId === post.id ? "border-primary bg-accent/40" : "hover:bg-muted/40"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-1">
+                  <div className="flex w-full items-center justify-between gap-1">
                     <Badge variant="outline" className="text-[10px] capitalize">
                       {post.status.replace("_", " ")}
                     </Badge>
@@ -341,9 +342,9 @@ export function AdminBlogsView() {
                       </Badge>
                     )}
                   </div>
-                  <p className="mt-1 truncate font-medium text-foreground">{post.title}</p>
+                  <p className="truncate font-medium text-foreground">{post.title}</p>
                   <p className="truncate text-[11px] text-muted-foreground">/{post.slug}</p>
-                </button>
+                </Button>
               ))
             )}
           </CardContent>

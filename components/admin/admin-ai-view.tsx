@@ -31,14 +31,14 @@ import { apiFetch } from "@/lib/api/client";
 import { formatDateTime } from "@/lib/utils/format";
 
 interface AIProviderStatus {
-  id: "openai" | "anthropic" | "gemini";
+  id: "cloudflare_workers_ai";
   label: string;
   configured: boolean;
   defaultModel: string;
 }
 
 interface AISettings {
-  defaultProvider: "openai" | "anthropic" | "gemini";
+  defaultProvider: "cloudflare_workers_ai";
   defaultModel: string;
   allowedModels: string[];
   maxOutputTokens: number;
@@ -101,10 +101,9 @@ export function AdminAIView() {
       ),
   });
 
-  const [defaultProvider, setDefaultProvider] = useState<"openai" | "anthropic" | "gemini">(
-    "openai",
-  );
-  const [defaultModel, setDefaultModel] = useState("gpt-4o-mini");
+  const [defaultProvider, setDefaultProvider] =
+    useState<"cloudflare_workers_ai">("cloudflare_workers_ai");
+  const [defaultModel, setDefaultModel] = useState("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
   const [maxOutputTokens, setMaxOutputTokens] = useState(2400);
   const [monthlyTokenBudget, setMonthlyTokenBudget] = useState(2000000);
   const [monthlyCostBudgetUsd, setMonthlyCostBudgetUsd] = useState(25);
@@ -181,8 +180,9 @@ export function AdminAIView() {
           AI Studio, Prompts &amp; Usage
         </h1>
         <p className="text-sm text-muted-foreground">
-          Configure model providers, usage budgets, and versioned prompt templates. Provider API
-          keys are kept strictly server-side in environment variables.
+          Configure Cloudflare Workers AI (via Vercel AI SDK), usage budgets, and versioned prompt
+          templates. Set <code>CLOUDFLARE_ACCOUNT_ID</code> and <code>CLOUDFLARE_API_TOKEN</code>{" "}
+          server-side in environment variables.
         </p>
       </div>
 
@@ -254,16 +254,14 @@ export function AdminAIView() {
                     <Select
                       value={defaultProvider}
                       onValueChange={(v) =>
-                        setDefaultProvider((v as typeof defaultProvider) ?? "openai")
+                        setDefaultProvider((v as typeof defaultProvider) ?? "cloudflare_workers_ai")
                       }
                     >
                       <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="openai">OpenAI-Compatible</SelectItem>
-                        <SelectItem value="anthropic">Anthropic</SelectItem>
-                        <SelectItem value="gemini">Google Gemini</SelectItem>
+                        <SelectItem value="cloudflare_workers_ai">Cloudflare Workers AI</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

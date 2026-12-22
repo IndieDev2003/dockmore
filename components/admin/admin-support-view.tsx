@@ -240,27 +240,28 @@ export function AdminSupportView() {
                   <p className="py-6 text-xs text-muted-foreground">No tickets found.</p>
                 ) : (
                   tickets.map((t) => (
-                    <button
+                    <Button
                       key={t.id}
                       type="button"
+                      variant="ghost"
                       onClick={() => setSelectedTicketId(t.id)}
-                      className={`w-full rounded-lg border p-2.5 text-left text-xs ${
+                      className={`h-auto w-full flex-col items-stretch justify-start gap-1 whitespace-normal rounded-lg border p-2.5 text-left text-xs font-normal ${
                         selectedTicketId === t.id
                           ? "border-primary bg-accent/40"
                           : "hover:bg-muted/40"
                       }`}
                     >
-                      <div className="flex items-center justify-between">
+                      <div className="flex w-full items-center justify-between">
                         <span className="font-mono text-[11px]">{t.ticketNumber}</span>
                         <Badge variant="outline" className="text-[10px]">
                           {t.priority}
                         </Badge>
                       </div>
-                      <p className="mt-1 truncate font-medium">{t.subject}</p>
+                      <p className="truncate font-medium">{t.subject}</p>
                       <p className="text-[11px] text-muted-foreground">
                         {t.workspaceName} · {t.status.replace(/_/g, " ")}
                       </p>
-                    </button>
+                    </Button>
                   ))
                 )}
               </CardContent>
@@ -467,9 +468,10 @@ export function AdminSupportView() {
               </CardHeader>
               <CardContent className="space-y-2">
                 {articles.map((a) => (
-                  <button
+                  <Button
                     key={a.id}
                     type="button"
+                    variant="ghost"
                     onClick={() => {
                       setKbCreating(false);
                       setKbEditingId(a.id);
@@ -481,18 +483,18 @@ export function AdminSupportView() {
                       setKbHtml(a.contentHtml || "<p></p>");
                       setKbJson(a.contentJson ?? { type: "doc", content: [] });
                     }}
-                    className={`w-full rounded-lg border p-2.5 text-left text-xs ${
+                    className={`h-auto w-full flex-col items-stretch justify-start gap-1 whitespace-normal rounded-lg border p-2.5 text-left text-xs font-normal ${
                       kbEditingId === a.id ? "border-primary bg-accent/40" : "hover:bg-muted/40"
                     }`}
                   >
-                    <div className="flex items-center justify-between">
+                    <div className="flex w-full items-center justify-between">
                       <Badge variant="outline" className="text-[10px]">
                         {a.status}
                       </Badge>
                       <span className="text-[11px] text-muted-foreground">{a.category}</span>
                     </div>
-                    <p className="mt-1 truncate font-medium">{a.title}</p>
-                  </button>
+                    <p className="truncate font-medium">{a.title}</p>
+                  </Button>
                 ))}
               </CardContent>
             </Card>

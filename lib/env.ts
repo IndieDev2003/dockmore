@@ -17,8 +17,16 @@ const envSchema = z.object({
   AUTH_MICROSOFT_TENANT_ID: z.string().optional(),
   AUTH_CLOUDFLARE_CLIENT_ID: z.string().optional(),
   AUTH_CLOUDFLARE_CLIENT_SECRET: z.string().optional(),
+  AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.enum(["client_secret_basic", "client_secret_post", "none"]).optional(),
+  ),
   CLOUDFLARE_CLIENT_ID: z.string().optional(),
   CLOUDFLARE_CLIENT_SECRET: z.string().optional(),
+  CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.enum(["client_secret_basic", "client_secret_post", "none"]).optional(),
+  ),
   CLOUDFLARE_OAUTH_SCOPES: z.string().optional(),
   REDIS_URL: z.string().min(1).optional(),
   CREDENTIAL_ENCRYPTION_KEY: z.string().min(1).optional(),
@@ -65,15 +73,20 @@ const envSchema = z.object({
   NEXT_PUBLIC_BUSINESS_ADDRESS: z.string().optional(),
   NEXT_PUBLIC_SUPPORT_HOURS: z.string().optional(),
 
-  // Server-only AI provider credentials & defaults (never expose to browser)
-  AI_DEFAULT_PROVIDER: z.enum(["openai", "anthropic", "gemini"]).optional(),
-  OPENAI_API_KEY: z.string().optional(),
-  OPENAI_BASE_URL: z.string().optional(),
-  OPENAI_DEFAULT_MODEL: z.string().optional(),
-  ANTHROPIC_API_KEY: z.string().optional(),
-  ANTHROPIC_DEFAULT_MODEL: z.string().optional(),
-  GEMINI_API_KEY: z.string().optional(),
-  GEMINI_DEFAULT_MODEL: z.string().optional(),
+  // Server-only Cloudflare Workers AI configuration (never expose to browser)
+  AI_DEFAULT_PROVIDER: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.enum(["cloudflare_workers_ai"]).optional(),
+  ),
+  CLOUDFLARE_ACCOUNT_ID: z.string().optional(),
+  CLOUDFLARE_API_TOKEN: z.string().optional(),
+  CLOUDFLARE_AI_API_TOKEN: z.string().optional(),
+  CLOUDFLARE_AI_DEFAULT_MODEL: z.string().optional(),
+  CLOUDFLARE_AI_GATEWAY_ID: z.string().optional(),
+  CLOUDFLARE_AI_BASE_URL: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().url().optional(),
+  ),
 
   // Production hardening & monitoring (server-only)
   REDIS_PASSWORD: z.string().optional(),

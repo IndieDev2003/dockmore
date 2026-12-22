@@ -83,7 +83,7 @@ async function notifyAccountChange(params: {
   }
 }
 
-const AUTH_CONFIG_VERSION = "2026-12-12-oauth-v2";
+const AUTH_CONFIG_VERSION = "2026-12-22-oauth-v3";
 
 function computeAuthConfigFingerprint(): string {
   const keys = [
@@ -106,8 +106,10 @@ function computeAuthConfigFingerprint(): string {
     "MICROSOFT_TENANT_ID",
     "AUTH_CLOUDFLARE_CLIENT_ID",
     "AUTH_CLOUDFLARE_CLIENT_SECRET",
+    "AUTH_CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD",
     "CLOUDFLARE_CLIENT_ID",
     "CLOUDFLARE_CLIENT_SECRET",
+    "CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD",
     "CLOUDFLARE_OAUTH_SCOPES",
     "DROPBOX_CLIENT_ID",
     "DROPBOX_CLIENT_SECRET",

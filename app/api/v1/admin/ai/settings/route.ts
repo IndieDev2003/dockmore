@@ -2,9 +2,10 @@ import { z } from "zod";
 import { apiOk, handleApiError } from "@/lib/api/handler";
 import { requireAdminPermission } from "@/lib/authorization/tenant";
 import { getAISettings, updateAISettings } from "@/modules/ai/ai.service";
+import { AI_PROVIDER_IDS } from "@/providers/ai/contracts";
 
 const updateSettingsSchema = z.object({
-  defaultProvider: z.enum(["openai", "anthropic", "gemini"]).optional(),
+  defaultProvider: z.enum(AI_PROVIDER_IDS).optional(),
   defaultModel: z.string().trim().min(2).max(120).optional(),
   allowedModels: z.array(z.string().trim().min(1).max(120)).max(30).optional(),
   maxOutputTokens: z.number().int().min(256).max(16000).optional(),

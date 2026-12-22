@@ -1,6 +1,10 @@
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import type mongoose from "mongoose";
 import { type AuthInstance, getAuth } from "@/lib/auth/auth";
+import {
+  type CloudflareOAuthClientConfig,
+  resolveCloudflareR2OAuthClient,
+} from "@/lib/auth/oauth-config";
 import { CLOUDFLARE_R2_BETTER_AUTH_PROVIDER_ID } from "@/lib/auth/storage-oauth-providers";
 import { connectDB } from "@/lib/db/mongoose";
 import { ProviderError, ValidationError } from "@/lib/errors";
@@ -158,10 +162,36 @@ export function parseCloudflareR2Usage(
   };
 }
 
+function encodeFormUrlComponent(value: string): string {
+  return new URLSearchParams({ v: value }).toString().slice(2);
+}
+
+export function buildCloudflareTokenEndpointRequest(
+  client: CloudflareOAuthClientConfig,
+  params: Record<string, string>,
+): { headers: Record<string, string>; body: URLSearchParams } {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-www-form-urlencoded",
+  };
+  const body = new URLSearchParams(params);
+
+  if (client.tokenEndpointAuth.method === "none" || !client.clientSecret) {
+    body.set("client_id", client.clientId);
+  } else if (client.tokenEndpointAuth.method === "client_secret_basic") {
+    const basicPayload = `${encodeFormUrlComponent(client.clientId)}:${encodeFormUrlComponent(client.clientSecret)}`;
+    headers.Authorization = `Basic ${Buffer.from(basicPayload).toString("base64")}`;
+  } else {
+    body.set("client_id", client.clientId);
+    body.set("client_secret", client.clientSecret);
+  }
+
+  return { headers, body };
+}
+
 export function isCloudflareOAuthConfigured(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return Boolean(env.CLOUDFLARE_CLIENT_ID?.trim() && env.CLOUDFLARE_CLIENT_SECRET?.trim());
+  return resolveCloudflareR2OAuthClient(env) !== null;
 }
 
 function assertValidCloudflareAccountId(accountId: string): string {
@@ -191,27 +221,22 @@ async function refreshCloudflareAccessToken(params: {
   accountId: string;
   authCtx: AuthRuntimeContext;
 }): Promise<string> {
-  const clientId = process.env.CLOUDFLARE_CLIENT_ID?.trim();
-  const clientSecret = process.env.CLOUDFLARE_CLIENT_SECRET?.trim();
-  if (!clientId || !clientSecret) {
+  const client = resolveCloudflareR2OAuthClient();
+  if (!client) {
     throw new ProviderError("Cloudflare OAuth is not configured on the server", {
       code: "CLOUDFLARE_OAUTH_NOT_CONFIGURED",
       statusCode: 503,
     });
   }
 
-  const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
-  const body = new URLSearchParams({
+  const { headers, body } = buildCloudflareTokenEndpointRequest(client, {
     grant_type: "refresh_token",
     refresh_token: params.refreshToken,
   });
 
   const res = await fetch(CLOUDFLARE_TOKEN_URL, {
     method: "POST",
-    headers: {
-      Authorization: `Basic ${basicAuth}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
+    headers,
     body: body.toString(),
     signal: AbortSignal.timeout(15_000),
   });
@@ -397,23 +422,19 @@ export async function disconnectCloudflareOAuth(userId: string): Promise<{ disco
     (acc) => acc.providerId === CLOUDFLARE_R2_BETTER_AUTH_PROVIDER_ID,
   );
 
-  const clientId = process.env.CLOUDFLARE_CLIENT_ID?.trim();
-  const clientSecret = process.env.CLOUDFLARE_CLIENT_SECRET?.trim();
+  const client = resolveCloudflareR2OAuthClient();
 
   for (const account of matching) {
     try {
       const token =
         (await decryptToken(account.refreshToken, authCtx)) ??
         (await decryptToken(account.accessToken, authCtx));
-      if (token && clientId && clientSecret) {
-        const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+      if (token && client) {
+        const { headers, body } = buildCloudflareTokenEndpointRequest(client, { token });
         await fetch(CLOUDFLARE_REVOKE_URL, {
           method: "POST",
-          headers: {
-            Authorization: `Basic ${basicAuth}`,
-            "Content-Type": "application/x-www-form-urlencoded",
-          },
-          body: new URLSearchParams({ token }).toString(),
+          headers,
+          body: body.toString(),
           signal: AbortSignal.timeout(10_000),
         }).catch(() => undefined);
       }

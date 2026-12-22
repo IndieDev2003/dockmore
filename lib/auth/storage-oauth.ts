@@ -1,5 +1,5 @@
 import type { GenericOAuthConfig, GenericOAuthUserInfo } from "better-auth/plugins";
-import type { OAuthEnvSource } from "@/lib/auth/oauth-config";
+import { type OAuthEnvSource, resolveCloudflareR2OAuthClient } from "@/lib/auth/oauth-config";
 import type {
   BetterAuthStorageProviderId,
   OAuthStorageProviderSlug,
@@ -362,17 +362,16 @@ export function buildBetterAuthStorageOAuthConfigs(
     });
   }
 
-  const cloudflareClientId = readTrimmed(env, "CLOUDFLARE_CLIENT_ID");
-  const cloudflareClientSecret = readTrimmed(env, "CLOUDFLARE_CLIENT_SECRET");
-  if (cloudflareClientId && cloudflareClientSecret) {
+  const cloudflareClient = resolveCloudflareR2OAuthClient(env);
+  if (cloudflareClient) {
     configs.push({
       providerId: "storage_cloudflare_r2",
       name: "Cloudflare R2",
-      clientId: cloudflareClientId,
-      clientSecret: cloudflareClientSecret,
+      clientId: cloudflareClient.clientId,
+      ...(cloudflareClient.clientSecret ? { clientSecret: cloudflareClient.clientSecret } : {}),
       authorizationUrl: "https://dash.cloudflare.com/oauth2/auth",
       tokenUrl: "https://dash.cloudflare.com/oauth2/token",
-      authentication: "basic",
+      tokenEndpointAuth: cloudflareClient.tokenEndpointAuth,
       scopes: resolveCloudflareOAuthScopes(env),
       pkce: true,
       disableSignUp: true,
