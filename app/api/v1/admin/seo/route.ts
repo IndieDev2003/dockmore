@@ -28,7 +28,7 @@ const updateSeoSchema = z.object({
   gatewayOnboardingStatus: z
     .object({
       stripe: z.enum(["not_started", "in_review", "active"]),
-      razorpay: z.enum(["not_started", "in_review", "active"]),
+      payu: z.enum(["not_started", "in_review", "active"]),
     })
     .optional(),
   sitePage: z

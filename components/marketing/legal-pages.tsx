@@ -47,9 +47,9 @@ export function TermsContent({ path }: { path: string }) {
       <p>
         Free workspaces do not require a payment method. Optional paid plans (Pro and Power) are
         billed monthly or annually in the displayed currency via our supported payment gateways
-        (Stripe or Razorpay). Subscriptions renew automatically unless cancelled before the next
-        billing date. External storage and provider bandwidth fees are billed directly by your
-        storage providers.
+        (Stripe or PayU). Subscriptions renew automatically unless cancelled before the next billing
+        date. External storage and provider bandwidth fees are billed directly by your storage
+        providers.
       </p>
 
       <h2 className="text-lg font-semibold text-foreground">
@@ -140,7 +140,7 @@ export function PrivacyContent({ path }: { path: string }) {
         <li>
           <strong>Operational &amp; billing data:</strong> Transfer job status, usage metering
           counters, support tickets, and payment/subscription references (card numbers are handled
-          exclusively by Stripe or Razorpay).
+          exclusively by Stripe or PayU).
         </li>
       </ul>
 
@@ -160,7 +160,7 @@ export function PrivacyContent({ path }: { path: string }) {
       <p>
         DockMore uses strictly necessary authentication and security cookies. DockMore uses
         infrastructure subprocessors including MongoDB Atlas (metadata database), Redis (job queues
-        and rate limiting), and payment processors (Stripe / Razorpay) when you subscribe to a paid
+        and rate limiting), and payment processors (Stripe / PayU) when you subscribe to a paid
         plan. Private customer files and credentials are never sent to AI models.
       </p>
 

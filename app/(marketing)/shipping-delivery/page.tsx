@@ -38,8 +38,7 @@ export default function ShippingDeliveryPage() {
       <p>
         When you upgrade to a paid plan (Pro or Power), your subscription entitlements are activated
         automatically as soon as our backend verifies the signed payment confirmation webhook from
-        the payment gateway (Stripe or Razorpay). Invoices and payment history appear directly in
-        your{" "}
+        the payment gateway (Stripe or PayU). Invoices and payment history appear directly in your{" "}
         <Link href="/billing" className="text-foreground underline underline-offset-4">
           Billing &amp; Plan
         </Link>{" "}

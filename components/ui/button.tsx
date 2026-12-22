@@ -1,3 +1,4 @@
+import { isValidElement } from "react"
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
@@ -41,11 +42,25 @@ function Button({
   className,
   variant = "default",
   size = "default",
+  render,
+  nativeButton,
+  role,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  const isNonButtonElement = isValidElement(render) && render.type !== "button"
+  const isAnchorElement =
+    isValidElement(render) &&
+    (render.type === "a" ||
+      (typeof render.props === "object" &&
+        render.props !== null &&
+        "href" in render.props))
+
   return (
     <ButtonPrimitive
       data-slot="button"
+      render={render}
+      nativeButton={nativeButton ?? (isNonButtonElement ? false : undefined)}
+      role={role ?? (isAnchorElement ? "link" : undefined)}
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
     />

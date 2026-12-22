@@ -29,9 +29,9 @@ export async function getSEOSettings() {
     allowIndexing: doc.allowIndexing,
     customRobotsRules: doc.customRobotsRules,
     redirects: doc.redirects ?? [],
-    gatewayOnboardingStatus: doc.gatewayOnboardingStatus ?? {
-      stripe: "not_started",
-      razorpay: "not_started",
+    gatewayOnboardingStatus: {
+      stripe: doc.gatewayOnboardingStatus?.stripe ?? "not_started",
+      payu: doc.gatewayOnboardingStatus?.payu ?? "not_started",
     },
     updatedBy: doc.updatedBy,
     updatedAt: doc.updatedAt.toISOString(),
@@ -50,7 +50,7 @@ export async function updateSEOSettings(
     redirects: SEORedirectRule[];
     gatewayOnboardingStatus: {
       stripe: "not_started" | "in_review" | "active";
-      razorpay: "not_started" | "in_review" | "active";
+      payu: "not_started" | "in_review" | "active";
     };
   }>,
 ) {

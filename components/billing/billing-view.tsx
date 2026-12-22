@@ -120,13 +120,24 @@ export function BillingView({
 
   useEffect(() => {
     const checkout = searchParams.get("checkout");
-    if (checkout === "pending") {
+    if (checkout === "verified") {
+      toast.success(
+        "Payment verified and subscription activated! Your new plan allowances are active.",
+      );
+      void queryClient.invalidateQueries({ queryKey: ["billing-subscription"] });
+      void queryClient.invalidateQueries({ queryKey: ["billing-payments"] });
+      void queryClient.invalidateQueries({ queryKey: ["billing-invoices"] });
+    } else if (checkout === "pending") {
       toast.info(
         "Checkout completed! Subscription activation updates automatically once the verified billing webhook is processed.",
       );
       void queryClient.invalidateQueries({ queryKey: ["billing-subscription"] });
     } else if (checkout === "cancelled") {
       toast.info("Checkout was cancelled. Your current plan remains unchanged.");
+    } else if (checkout === "failed") {
+      toast.error(
+        "Payment was not completed or could not be verified. Your current plan remains unchanged.",
+      );
     }
   }, [searchParams, queryClient]);
 

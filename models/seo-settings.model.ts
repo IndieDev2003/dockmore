@@ -8,7 +8,7 @@ export interface SEORedirectRule {
 
 export interface GatewayOnboardingStatus {
   stripe: "not_started" | "in_review" | "active";
-  razorpay: "not_started" | "in_review" | "active";
+  payu: "not_started" | "in_review" | "active";
 }
 
 export interface SEOSettingsAttrs {
@@ -64,7 +64,7 @@ const SEOSettingsSchema = new Schema<SEOSettingsDocument>(
         enum: ["not_started", "in_review", "active"],
         default: "not_started",
       },
-      razorpay: {
+      payu: {
         type: String,
         enum: ["not_started", "in_review", "active"],
         default: "not_started",

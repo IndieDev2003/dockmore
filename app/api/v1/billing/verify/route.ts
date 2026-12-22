@@ -5,10 +5,10 @@ import { enforceApiRateLimit } from "@/lib/security/rate-limit";
 import { verifyCheckoutPaymentForWorkspace } from "@/modules/billing/billing.service";
 
 const verifyCheckoutSchema = z.object({
-  provider: z.enum(["razorpay", "stripe"]).default("razorpay"),
-  paymentId: z.string().trim().min(1).max(128),
+  provider: z.enum(["payu", "stripe"]).default("payu"),
+  paymentId: z.string().trim().max(128).default(""),
   subscriptionId: z.string().trim().min(1).max(128),
-  signature: z.string().trim().min(1).max(256),
+  signature: z.string().trim().max(256).default(""),
 });
 
 export async function POST(request: Request) {

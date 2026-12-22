@@ -1,5 +1,5 @@
 import { apiFetch } from "@/lib/api/client";
-import { openRazorpaySubscriptionCheckout } from "@/lib/billing/client/razorpay-checkout";
+import { submitPayuHostedCheckout } from "@/lib/billing/client/payu-checkout";
 import type { BillingProviderName, CheckoutResult } from "@/lib/billing/contracts";
 
 export interface VerifyCheckoutResponse {
@@ -30,35 +30,9 @@ export async function startWorkspaceCheckout(input: {
     body: JSON.stringify(input),
   });
 
-  if (result.mode === "razorpay_checkout" && result.razorpay) {
-    const outcome = await openRazorpaySubscriptionCheckout(result.razorpay);
-
-    if (outcome.status === "dismissed") {
-      return { status: "dismissed" };
-    }
-
-    if (outcome.status === "failed") {
-      return {
-        status: "failed",
-        reason: outcome.reason,
-        code: outcome.code,
-      };
-    }
-
-    const verification = await apiFetch<VerifyCheckoutResponse>("/api/v1/billing/verify", {
-      method: "POST",
-      body: JSON.stringify({
-        provider: "razorpay",
-        paymentId: outcome.payload.razorpay_payment_id,
-        subscriptionId: outcome.payload.razorpay_subscription_id,
-        signature: outcome.payload.razorpay_signature,
-      }),
-    });
-
-    return {
-      status: "verified",
-      verification,
-    };
+  if (result.mode === "payu_form_post" && result.payu) {
+    submitPayuHostedCheckout(result.payu);
+    return { status: "redirected" };
   }
 
   window.location.href = result.checkoutUrl;

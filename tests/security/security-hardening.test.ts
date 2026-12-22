@@ -7,10 +7,10 @@ import { buildBetterAuthStorageOAuthConfigs } from "@/lib/auth/storage-oauth";
 import { isBetterAuthStorageProviderId } from "@/lib/auth/storage-oauth-providers";
 import { assertAdminPermission } from "@/lib/authorization/tenant";
 import {
-  RazorpayBillingAdapter,
-  verifyRazorpaySubscriptionSignature,
-  verifyRazorpayWebhookSignature,
-} from "@/lib/billing/adapters/razorpay.adapter";
+  generatePayuPaymentHash,
+  PayuBillingAdapter,
+  verifyPayuReverseHash,
+} from "@/lib/billing/adapters/payu.adapter";
 import { verifyStripeWebhookSignature } from "@/lib/billing/adapters/stripe.adapter";
 import { decryptCredentials, encryptCredentials } from "@/lib/crypto/encryption";
 import { logger } from "@/lib/logger";
@@ -178,7 +178,7 @@ describe("Security Hardening Verification Suite", () => {
     }
   });
 
-  it("7. rejects forged or replayed Stripe & Razorpay webhook signatures and checkout secrets", async () => {
+  it("7. rejects forged or replayed Stripe & PayU webhook signatures and checkout secrets", async () => {
     const stripeSecret = "whsec_security_test";
     const payload = JSON.stringify({ id: "evt_replay" });
     const oldTs = 1_700_000_000;
@@ -196,60 +196,39 @@ describe("Security Hardening Verification Suite", () => {
       ),
     ).toThrow(/tolerance window/i);
 
-    expect(() =>
-      verifyRazorpayWebhookSignature(payload, "deadbeef".repeat(8), "rzp_secret"),
-    ).toThrow(/Invalid Razorpay webhook signature/i);
+    const payuSalt = "payu_salt_top_secret";
+    const payuKey = "payu_key_pub";
+    const payuWebhookSecret = "payu_webhook_secret_top_secret";
 
-    const reversedPaymentSig = crypto
-      .createHmac("sha256", "rzp_key_secret_top_secret")
-      .update("sub_123|pay_456", "utf8")
-      .digest("hex");
-
+    const forgedHash = "deadbeef".repeat(16);
     expect(() =>
-      verifyRazorpaySubscriptionSignature({
-        paymentId: "pay_456",
-        subscriptionId: "sub_123",
-        signature: reversedPaymentSig,
-        keySecret: "rzp_key_secret_top_secret",
+      verifyPayuReverseHash({
+        key: payuKey,
+        expectedKey: payuKey,
+        txnid: "dm_txn_1",
+        amount: "999.00",
+        productinfo: "DockMore Pro (Monthly)",
+        firstname: "Sec User",
+        email: "sec@example.com",
+        status: "success",
+        udf1: "ws_1",
+        udf2: "user_1",
+        udf3: "pro",
+        udf4: "monthly",
+        udf5: "",
+        salt: payuSalt,
+        receivedHash: forgedHash,
+        errorCode: "INVALID_WEBHOOK",
       }),
-    ).toThrow(/Invalid Razorpay payment signature/i);
+    ).toThrow(/Invalid PayU hash signature/i);
 
-    process.env.RAZORPAY_KEY_ID = "rzp_test_pub";
-    process.env.RAZORPAY_KEY_SECRET = "rzp_key_secret_top_secret";
-    process.env.RAZORPAY_WEBHOOK_SECRET = "rzp_webhook_secret_top_secret";
-    process.env.RAZORPAY_PLAN_PRO_MONTHLY = "plan_pro_mo";
+    process.env.PAYU_MERCHANT_KEY = payuKey;
+    process.env.PAYU_MERCHANT_SALT = payuSalt;
+    process.env.PAYU_WEBHOOK_SECRET = payuWebhookSecret;
+    process.env.PAYU_ENV = "test";
+    process.env.PAYU_AMOUNT_PRO_MONTHLY = "999";
 
-    const adapter = new RazorpayBillingAdapter(() => ({
-      customers: {
-        create: vi.fn(async () => ({ id: "cust_sec_1", entity: "customer", created_at: 1 })),
-        all: vi.fn(async () => ({ entity: "collection", count: 0, items: [] })),
-      },
-      subscriptions: {
-        create: vi.fn(async () => ({
-          id: "sub_sec_1",
-          entity: "subscription",
-          plan_id: "plan_pro_mo",
-          total_count: 120,
-          status: "created" as const,
-          short_url: "https://rzp.io/i/sec",
-          charge_at: 1,
-          start_at: 1,
-          end_at: 2,
-          auth_attempts: 0,
-          paid_count: 0,
-          created_at: 1,
-          has_scheduled_changes: false,
-          source: "api",
-          remaining_count: "120",
-          customer_id: "cust_sec_1",
-          payment_method: null,
-        })),
-        fetch: vi.fn(),
-        cancel: vi.fn(),
-      },
-      payments: { fetch: vi.fn() },
-    }));
-
+    const adapter = new PayuBillingAdapter();
     const checkoutResult = await adapter.createCheckoutSession({
       userId: "user_1",
       workspaceId: "ws_1",
@@ -262,8 +241,28 @@ describe("Security Hardening Verification Suite", () => {
     });
 
     const serializedCheckout = JSON.stringify(checkoutResult);
-    expect(serializedCheckout).not.toContain("rzp_key_secret_top_secret");
-    expect(serializedCheckout).not.toContain("rzp_webhook_secret_top_secret");
+    expect(serializedCheckout).not.toContain(payuSalt);
+    expect(serializedCheckout).not.toContain(payuWebhookSecret);
+    expect(checkoutResult.payu).toBeDefined();
+    if (!checkoutResult.payu) {
+      throw new Error("Expected PayU checkout payload");
+    }
+    expect(checkoutResult.payu.fields.hash).toBe(
+      generatePayuPaymentHash({
+        key: payuKey,
+        txnid: checkoutResult.checkoutSessionId,
+        amount: "999.00",
+        productinfo: checkoutResult.payu.fields.productinfo,
+        firstname: checkoutResult.payu.fields.firstname,
+        email: checkoutResult.payu.fields.email,
+        udf1: "ws_1",
+        udf2: "user_1",
+        udf3: "pro",
+        udf4: "monthly",
+        udf5: "",
+        salt: payuSalt,
+      }),
+    );
   });
 
   it("8. enforces move verification before source deletion and rate limits burst calls", async () => {

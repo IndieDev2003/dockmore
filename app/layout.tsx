@@ -1,6 +1,6 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Inter } from "next/font/google";
+import { Geist, Geist_Mono, IBM_Plex_Sans, Inter } from "next/font/google";
 import { AppProviders } from "@/components/providers/app-providers";
 import { JsonLd } from "@/components/seo/json-ld";
 import { SITE_CONFIG } from "@/config/site";
@@ -9,6 +9,7 @@ import { buildOrganizationJsonLd, buildWebSiteJsonLd } from "@/lib/seo/structure
 import { cn } from "@/lib/utils";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
+const ibm = IBM_Plex_Sans({ subsets: ["latin"], variable: "--font-ibm-plex-sans" });
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -99,6 +100,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         "h-full antialiased font-sans",
         geistSans.variable,
         geistMono.variable,
+        ibm.variable,
         inter.variable,
       )}
     >

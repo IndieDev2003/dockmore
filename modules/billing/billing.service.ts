@@ -159,6 +159,8 @@ export async function createCheckoutSessionForWorkspace(params: {
 
   const successUrl = `${params.returnUrl}?checkout=pending`;
   const cancelUrl = `${params.returnUrl}?checkout=cancelled`;
+  const callbackUrl = `${new URL(params.returnUrl).origin}/api/v1/billing/payu/callback`;
+  const planAmount = params.billingInterval === "yearly" ? plan.yearlyPrice : plan.monthlyPrice;
   const reusableCustomerId =
     sub?.billingProvider === adapter.provider ? sub.providerCustomerId : undefined;
 
@@ -170,6 +172,9 @@ export async function createCheckoutSessionForWorkspace(params: {
     planCode: params.planCode,
     planName: plan.name,
     billingInterval: params.billingInterval,
+    amount: planAmount,
+    currency: plan.currency,
+    callbackUrl,
     providerCustomerId: reusableCustomerId,
     successUrl,
     cancelUrl,

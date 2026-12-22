@@ -7,7 +7,7 @@ import { createCheckoutSessionForWorkspace } from "@/modules/billing/billing.ser
 const checkoutSchema = z.object({
   planCode: z.enum(["pro", "power"]),
   billingInterval: z.enum(["monthly", "yearly"]),
-  provider: z.enum(["stripe", "razorpay"]).optional(),
+  provider: z.enum(["stripe", "payu"]).optional(),
 });
 
 export async function POST(request: Request) {
@@ -34,7 +34,6 @@ export async function POST(request: Request) {
 
     return apiOk(session);
   } catch (error) {
-    console.log("Error in billing checkout route:", error);
     return handleApiError(error);
   }
 }

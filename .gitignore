@@ -12,6 +12,10 @@
 
 # testing
 /coverage
+/playwright-report/
+/test-results/
+/blob-report/
+/playwright/.cache/
 
 # next.js
 /.next/
@@ -22,6 +26,7 @@
 
 # misc
 .DS_Store
+Thumbs.db
 *.pem
 
 # debug
@@ -30,14 +35,17 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-env*
+# env files (ignore all real env files; keep template tracked)
+.env
+.env.*
+!.env.example
 
 # vercel
 .vercel
-AGENTS.md
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
-.env.local
+
+# local agent spec
+AGENTS.md

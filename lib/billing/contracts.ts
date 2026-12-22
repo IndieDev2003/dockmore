@@ -1,23 +1,12 @@
 import type { BillingInterval, PlanCode } from "@/config/plans";
 
-export type BillingProviderName = "stripe" | "razorpay";
+export type BillingProviderName = "stripe" | "payu";
 
-export type CheckoutFlowMode = "redirect" | "razorpay_checkout";
+export type CheckoutFlowMode = "redirect" | "payu_form_post";
 
-export interface RazorpayCheckoutClientConfig {
-  keyId: string;
-  subscriptionId: string;
-  name: string;
-  description: string;
-  prefill: {
-    name: string;
-    email: string;
-  };
-  notes: {
-    workspaceId: string;
-    planCode: Exclude<PlanCode, "free">;
-    billingInterval: BillingInterval;
-  };
+export interface PayuCheckoutClientConfig {
+  actionUrl: string;
+  fields: Record<string, string>;
 }
 
 export interface CreateCustomerInput {
@@ -39,6 +28,9 @@ export interface CheckoutInput {
   planCode: Exclude<PlanCode, "free">;
   planName?: string;
   billingInterval: BillingInterval;
+  amount?: number;
+  currency?: string;
+  callbackUrl?: string;
   providerCustomerId?: string | null;
   successUrl: string;
   cancelUrl: string;
@@ -50,7 +42,7 @@ export interface CheckoutResult {
   checkoutSessionId: string;
   checkoutUrl: string;
   providerCustomerId?: string;
-  razorpay?: RazorpayCheckoutClientConfig;
+  payu?: PayuCheckoutClientConfig;
 }
 
 export interface VerifyCheckoutPaymentInput {

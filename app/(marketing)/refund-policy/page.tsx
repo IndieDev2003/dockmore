@@ -23,7 +23,7 @@ export default function RefundPolicyPage() {
       <h1 className="text-3xl font-bold tracking-tight text-foreground">Refund Policy</h1>
       <p>
         This Refund Policy applies to paid DockMore software subscriptions (Pro and Power) billed by{" "}
-        {SITE_CONFIG.legalName} through our payment providers (Stripe or Razorpay).
+        {SITE_CONFIG.legalName} through our payment providers (Stripe or PayU).
       </p>
 
       <h2 className="text-lg font-semibold text-foreground">1. Duplicate &amp; Failed Payments</h2>

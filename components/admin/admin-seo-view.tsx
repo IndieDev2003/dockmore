@@ -31,7 +31,7 @@ interface SEOSettingsData {
   redirects: { from: string; to: string; permanent: boolean }[];
   gatewayOnboardingStatus: {
     stripe: "not_started" | "in_review" | "active";
-    razorpay: "not_started" | "in_review" | "active";
+    payu: "not_started" | "in_review" | "active";
   };
 }
 
@@ -64,7 +64,7 @@ export function AdminSEOView() {
   const [stripeStatus, setStripeStatus] = useState<"not_started" | "in_review" | "active">(
     "not_started",
   );
-  const [razorpayStatus, setRazorpayStatus] = useState<"not_started" | "in_review" | "active">(
+  const [payuStatus, setPayuStatus] = useState<"not_started" | "in_review" | "active">(
     "not_started",
   );
   const [redirects, setRedirects] = useState<{ from: string; to: string; permanent: boolean }[]>(
@@ -86,7 +86,7 @@ export function AdminSEOView() {
     setCanonicalBaseUrl(s.canonicalBaseUrl);
     setAllowIndexing(s.allowIndexing);
     setStripeStatus(s.gatewayOnboardingStatus.stripe);
-    setRazorpayStatus(s.gatewayOnboardingStatus.razorpay);
+    setPayuStatus(s.gatewayOnboardingStatus.payu ?? "not_started");
     setRedirects(s.redirects ?? []);
   }, [seoQuery.data]);
 
@@ -102,7 +102,7 @@ export function AdminSEOView() {
           redirects,
           gatewayOnboardingStatus: {
             stripe: stripeStatus,
-            razorpay: razorpayStatus,
+            payu: payuStatus,
           },
         }),
       }),
@@ -207,12 +207,10 @@ export function AdminSEOView() {
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label>Razorpay Onboarding Status</Label>
+                <Label>PayU Onboarding Status</Label>
                 <Select
-                  value={razorpayStatus}
-                  onValueChange={(v) =>
-                    setRazorpayStatus((v as typeof razorpayStatus) ?? "not_started")
-                  }
+                  value={payuStatus}
+                  onValueChange={(v) => setPayuStatus((v as typeof payuStatus) ?? "not_started")}
                 >
                   <SelectTrigger>
                     <SelectValue />
