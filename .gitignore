@@ -38,6 +38,7 @@ yarn-error.log*
 # env files (ignore all real env files; keep template tracked)
 .env
 .env.*
+.production
 !.env.example
 
 # vercel

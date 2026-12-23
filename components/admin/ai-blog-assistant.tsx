@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Bot, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -17,6 +17,21 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch } from "@/lib/api/client";
+import { DEFAULT_WORKERS_AI_ALLOWED_MODELS } from "@/providers/ai/contracts";
+
+const MODEL_LABELS: Record<string, string> = {
+  "@cf/meta/llama-3.3-70b-instruct-fp8-fast": "Llama 3.3 70B Instruct",
+  "@cf/meta/llama-3.1-8b-instruct-fast": "Llama 3.1 8B Instruct Fast",
+  "@cf/meta/llama-3.1-8b-instruct": "Llama 3.1 8B Instruct",
+  "@cf/qwen/qwen2.5-coder-32b-instruct": "Qwen 2.5 Coder 32B",
+  "@cf/mistralai/mistral-small-3.1-24b-instruct": "Mistral Small 3.1 24B",
+  "@cf/google/gemma-3-12b-it": "Gemma 3 12B",
+  "@cf/google/gemma-4-26b-a4b-it": "Gemma 4 26B A4B",
+};
+
+function getModelLabel(modelId: string): string {
+  return MODEL_LABELS[modelId] ?? modelId;
+}
 
 interface AIBlogAssistantProps {
   blogPostId: string | null;
@@ -47,6 +62,22 @@ export function AIBlogAssistant({
   const [keywords, setKeywords] = useState("");
   const [instructions, setInstructions] = useState("");
   const [lastOutput, setLastOutput] = useState("");
+
+  const aiSettingsQuery = useQuery({
+    queryKey: ["admin-ai-settings"],
+    queryFn: () =>
+      apiFetch<{
+        settings: {
+          defaultModel: string;
+          allowedModels: string[];
+        };
+      }>("/api/v1/admin/ai/settings"),
+  });
+
+  const allowedModels = aiSettingsQuery.data?.settings.allowedModels?.length
+    ? aiSettingsQuery.data.settings.allowedModels
+    : [...DEFAULT_WORKERS_AI_ALLOWED_MODELS];
+  const serverDefaultModel = aiSettingsQuery.data?.settings.defaultModel;
 
   const generateMutation = useMutation({
     mutationFn: () =>
@@ -149,20 +180,16 @@ export function AIBlogAssistant({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="default">Server default</SelectItem>
-                <SelectItem value="@cf/meta/llama-3.3-70b-instruct-fp8-fast">
-                  Llama 3.3 70B Instruct
+                <SelectItem value="default">
+                  {serverDefaultModel
+                    ? `Server default (${getModelLabel(serverDefaultModel)})`
+                    : "Server default"}
                 </SelectItem>
-                <SelectItem value="@cf/meta/llama-3.1-8b-instruct-fast">
-                  Llama 3.1 8B Instruct Fast
-                </SelectItem>
-                <SelectItem value="@cf/qwen/qwen2.5-coder-32b-instruct">
-                  Qwen 2.5 Coder 32B
-                </SelectItem>
-                <SelectItem value="@cf/mistralai/mistral-small-3.1-24b-instruct">
-                  Mistral Small 3.1 24B
-                </SelectItem>
-                <SelectItem value="@cf/google/gemma-3-12b-it">Gemma 3 12B</SelectItem>
+                {allowedModels.map((modelId) => (
+                  <SelectItem key={modelId} value={modelId}>
+                    {getModelLabel(modelId)}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

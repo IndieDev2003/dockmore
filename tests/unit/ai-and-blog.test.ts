@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { normalizeAllowedModels } from "@/modules/ai/ai.service";
 import { DEFAULT_AI_PROMPTS, renderPromptTemplate } from "@/modules/ai/prompts";
 import { normalizeSlug } from "@/modules/blogs/blog.service";
 import {
   CloudflareWorkersAIAdapter,
+  extractCloudflareWorkersAIError,
   resolveCloudflareWorkersAIConfig,
 } from "@/providers/ai/cloudflare-workers-ai.adapter";
-import { DEFAULT_WORKERS_AI_MODEL, estimateTokenCostUsd } from "@/providers/ai/contracts";
+import {
+  DEFAULT_WORKERS_AI_ALLOWED_MODELS,
+  DEFAULT_WORKERS_AI_MODEL,
+  estimateTokenCostUsd,
+} from "@/providers/ai/contracts";
 import { getAIProvider, listAIProviderStatuses } from "@/providers/ai/registry";
 
 describe("Cloudflare Workers AI (Vercel AI SDK), Prompt Guardrails, and Blog Helpers", () => {
@@ -162,5 +168,114 @@ describe("Cloudflare Workers AI (Vercel AI SDK), Prompt Guardrails, and Blog Hel
       "hello-world-cloudflare-r2-s3",
     );
     expect(normalizeSlug("///")).toBe("");
+  });
+
+  it("includes Gemma 4 26B in defaults and keeps defaultModel inside non-empty allowedModels", () => {
+    expect(DEFAULT_WORKERS_AI_ALLOWED_MODELS).toContain("@cf/google/gemma-4-26b-a4b-it");
+
+    expect(
+      normalizeAllowedModels(
+        [" @cf/meta/llama-3.1-8b-instruct-fast ", "@cf/meta/llama-3.1-8b-instruct-fast", ""],
+        "@cf/google/gemma-4-26b-a4b-it",
+      ),
+    ).toEqual(["@cf/google/gemma-4-26b-a4b-it", "@cf/meta/llama-3.1-8b-instruct-fast"]);
+
+    expect(
+      normalizeAllowedModels(["@cf/meta/llama-3.3-70b-instruct-fp8-fast"], "@cf/custom/model"),
+    ).toEqual(["@cf/custom/model", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"]);
+
+    // Unrestricted empty allowlist stays empty.
+    expect(normalizeAllowedModels([], "@cf/google/gemma-4-26b-a4b-it")).toEqual([]);
+
+    // Legacy non-@cf/ allowlists migrate to defaults and still guarantee defaultModel.
+    const migrated = normalizeAllowedModels(["gpt-4o", "claude-3.5"], "@cf/custom/default");
+    expect(migrated[0]).toBe("@cf/custom/default");
+    for (const model of DEFAULT_WORKERS_AI_ALLOWED_MODELS) {
+      expect(migrated).toContain(model);
+    }
+  });
+
+  it("extracts actionable Cloudflare Workers AI error details without leaking secrets", async () => {
+    const authErr = extractCloudflareWorkersAIError({
+      name: "AI_APICallError",
+      statusCode: 401,
+      message: "Unauthorized with Bearer super-secret-token",
+      responseBody: JSON.stringify({
+        errors: [{ code: 10000, message: "Authentication error" }],
+      }),
+    });
+    expect(authErr.code).toBe("AI_PROVIDER_AUTH_ERROR");
+    expect(authErr.statusCode).toBe(502);
+    expect(authErr.upstreamStatus).toBe(401);
+    expect(authErr.upstreamCode).toBe(10000);
+    expect(authErr.message).toContain("Authentication error");
+    expect(authErr.message).not.toContain("super-secret-token");
+
+    const retryWrapped = extractCloudflareWorkersAIError({
+      name: "AI_RetryError",
+      lastError: {
+        name: "AI_APICallError",
+        statusCode: 400,
+        message: "Bad Request",
+        responseBody: JSON.stringify({
+          error: { code: "invalid_model", message: "No such model '@cf/bad/model'" },
+        }),
+      },
+    });
+    expect(retryWrapped.code).toBe("AI_PROVIDER_BAD_REQUEST");
+    expect(retryWrapped.upstreamStatus).toBe(400);
+    expect(retryWrapped.upstreamCode).toBe("invalid_model");
+    expect(retryWrapped.message).toContain("No such model '@cf/bad/model'");
+
+    const rateLimited = extractCloudflareWorkersAIError({
+      statusCode: 429,
+      message: "Rate limit exceeded",
+    });
+    expect(rateLimited.code).toBe("AI_PROVIDER_RATE_LIMITED");
+    expect(rateLimited.statusCode).toBe(429);
+
+    const timeoutErr = extractCloudflareWorkersAIError({
+      name: "TimeoutError",
+      message: "The operation was aborted due to timeout",
+    });
+    expect(timeoutErr.code).toBe("AI_PROVIDER_TIMEOUT");
+    expect(timeoutErr.statusCode).toBe(504);
+
+    // Ensure secret bearer token in fallback message is redacted.
+    const bearerErr = extractCloudflareWorkersAIError({
+      message: "Request failed: Bearer abc.def.ghi",
+    });
+    expect(bearerErr.message).toContain("Bearer [redacted]");
+    expect(bearerErr.message).not.toContain("abc.def.ghi");
+
+    process.env.CLOUDFLARE_ACCOUNT_ID = "acct-test";
+    process.env.CLOUDFLARE_API_TOKEN = "secret-cf-token";
+    const adapter = new CloudflareWorkersAIAdapter({
+      createProviderFn: (() => ({ chatModel: () => ({}) })) as never,
+      generateTextFn: (async () => {
+        throw {
+          name: "AI_APICallError",
+          statusCode: 400,
+          message: "Bad Request",
+          responseBody: JSON.stringify({
+            errors: [{ code: 5007, message: "No such model" }],
+          }),
+        };
+      }) as never,
+    });
+
+    await expect(
+      adapter.generate({
+        model: "@cf/google/gemma-4-26b-a4b-it",
+        systemPrompt: "sys",
+        userPrompt: "usr",
+        maxTokens: 256,
+        temperature: 0.3,
+      }),
+    ).rejects.toMatchObject({
+      code: "AI_PROVIDER_BAD_REQUEST",
+      statusCode: 502,
+      message: expect.stringContaining("No such model"),
+    });
   });
 });

@@ -1,8 +1,28 @@
+import { ObjectId } from "mongodb";
 import mongoose from "mongoose";
+import { getMongoDb } from "@/lib/db/mongo-client";
 import { connectDB } from "@/lib/db/mongoose";
+import { sanitizeEmailTagValue, sendEmail } from "@/lib/email/resend";
+import { buildNotificationEmailTemplate, resolveAppUrl } from "@/lib/email/templates";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { NotificationModel, type NotificationSeverity } from "@/models/notification.model";
+
+async function resolveUserEmail(userId: string): Promise<string | undefined> {
+  try {
+    const db = await getMongoDb();
+    const filter = ObjectId.isValid(userId)
+      ? { $or: [{ id: userId }, { _id: new ObjectId(userId) }] }
+      : { id: userId };
+    const userDoc = await db
+      .collection<{ email?: string }>("user")
+      .findOne(filter, { projection: { email: 1 } });
+    return userDoc?.email?.trim() || undefined;
+  } catch (error) {
+    logger.warn("Unable to resolve user email for notification delivery", { userId, error });
+    return undefined;
+  }
+}
 
 export interface CreateNotificationInput {
   ownerId: string;
@@ -43,14 +63,35 @@ export async function createNotification(
   });
 
   if (input.sendEmail) {
-    // Email provider adapter hook; structured delivery log without exposing sensitive tokens.
-    logger.info("Transactional email notification queued", {
-      type: input.type,
-      ownerId: input.ownerId,
-      workspaceId: input.workspaceId.toString(),
-      recipient: input.emailRecipient,
-      title: input.title,
-    });
+    const recipient = input.emailRecipient?.trim() || (await resolveUserEmail(input.ownerId));
+    if (recipient) {
+      await sendEmail({
+        to: recipient,
+        ...buildNotificationEmailTemplate({
+          title: input.title,
+          message: input.message,
+          actionUrl: resolveAppUrl(input.actionUrl),
+          severity: input.severity,
+        }),
+        idempotencyKey: `notification-${doc._id.toString()}`,
+        tags: [
+          { name: "category", value: "notification" },
+          { name: "type", value: sanitizeEmailTagValue(input.type) },
+        ],
+      }).catch((error) => {
+        logger.warn("Failed to deliver transactional notification email", {
+          notificationId: doc._id.toString(),
+          type: input.type,
+          error,
+        });
+      });
+    } else {
+      logger.info("Skipping notification email delivery; recipient email unavailable", {
+        type: input.type,
+        ownerId: input.ownerId,
+        workspaceId: input.workspaceId.toString(),
+      });
+    }
   }
 
   return {

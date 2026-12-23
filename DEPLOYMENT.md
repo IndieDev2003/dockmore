@@ -3,6 +3,8 @@
 This guide covers deploying, configuring, operating, backing up, and troubleshooting a self-hosted **DockMore** instance in production or staging.
 
 > Looking for product walkthroughs, local development quick start, S3/CORS/IAM bucket policies, or step-by-step Google Drive / Dropbox / OneDrive / Box / Cloudflare R2 OAuth setup? See [README.md](./README.md).
+>
+> **Full documentation suite:** Start at [docs/README.md](./docs/README.md) for [Architecture](./docs/ARCHITECTURE.md), [Inner Workings](./docs/INNER_WORKINGS.md), [OAuth Implementation](./docs/OAUTH.md), [Storage Configuration](./docs/STORAGE_CONFIGURATION.md), and the [Production Operations Runbook](./docs/OPERATIONS.md).
 
 ---
 
@@ -138,13 +140,14 @@ Start from [`.env.example`](./.env.example) (`cp .env.example .env.local`). Neve
 
 ### Core, Database & Queue
 
-| Variable              | Required | Default                 | Description                                                                                                                     |
-| --------------------- | -------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `NODE_ENV`            | Yes      | `development`           | Set to `production` in deployed environments.                                                                                   |
-| `NEXT_PUBLIC_APP_URL` | Yes      | `http://localhost:3000` | Public canonical origin (e.g. `https://app.yourdomain.com`), no trailing slash.                                                 |
-| `MONGODB_URI`         | Yes      | —                       | MongoDB / MongoDB Atlas URI.                                                                                                    |
-| `REDIS_URL`           | Yes      | —                       | Redis URI (e.g. `redis://:<password>@redis:6379`). Overridden automatically inside `docker-compose.yml` using `REDIS_PASSWORD`. |
-| `REDIS_PASSWORD`      | Compose  | `dockmore-change-me`    | **Must be changed** in production; configures Redis `--requirepass` and `web`/`worker` `REDIS_URL` in Compose.                  |
+| Variable                      | Required | Default                 | Description                                                                                                                     |
+| ----------------------------- | -------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                    | Yes      | `development`           | Set to `production` in deployed environments.                                                                                   |
+| `NEXT_PUBLIC_APP_URL`         | Yes      | `http://localhost:3000` | Public canonical origin (e.g. `https://app.yourdomain.com`), no trailing slash.                                                 |
+| `MONGODB_URI`                 | Yes      | —                       | MongoDB / MongoDB Atlas URI.                                                                                                    |
+| `REDIS_URL`                   | Yes      | —                       | Redis URI (e.g. `redis://:<password>@redis:6379`). Overridden automatically inside `docker-compose.yml` using `REDIS_PASSWORD`. |
+| `REDIS_PASSWORD`              | Compose  | `dockmore-change-me`    | **Must be changed** in production; configures Redis `--requirepass` and `web`/`worker` `REDIS_URL` in Compose.                  |
+| `TRANSFER_WORKER_CONCURRENCY` | No       | `3`                     | Concurrent BullMQ transfer jobs processed per worker process (`1–64`).                                                          |
 
 ### Authentication & Credential Encryption
 
@@ -193,20 +196,32 @@ If `AUTH_*` variables are unset, `lib/auth/oauth-config.ts` falls back to `GOOGL
 | `ALLOW_PRIVATE_S3_ENDPOINTS` | `false` | Allows connecting Custom S3 endpoints on private RFC1918/loopback IPs (e.g., LAN MinIO). **Keep `false` on multi-tenant public deployments** to preserve SSRF protection. Note: `NODE_ENV=production` still requires `https://`. |
 | `STORAGE_WEBHOOK_SECRET`     | —       | Shared secret expected in `x-dockmore-webhook-secret` header on `POST /api/v1/webhooks/storage/[provider]`.                                                                                                                      |
 
-### Billing (Provider-Independent: Stripe or Razorpay)
+### Billing (Provider-Independent: Stripe or PayU)
 
-| Variable                                                     | Default  | Description                                                       |
-| ------------------------------------------------------------ | -------- | ----------------------------------------------------------------- |
-| `BILLING_PROVIDER`                                           | `stripe` | Active gateway (`stripe` or `razorpay`).                          |
-| `BILLING_GRACE_PERIOD_DAYS`                                  | `5`      | Days before `past_due` subscriptions downgrade on reconciliation. |
-| `STRIPE_SECRET_KEY`                                          | —        | Stripe secret API key (`sk_live_...`).                            |
-| `STRIPE_WEBHOOK_SECRET`                                      | —        | Stripe signing secret (`whsec_...`).                              |
-| `STRIPE_PRICE_PRO_MONTHLY` / `STRIPE_PRICE_PRO_YEARLY`       | —        | Stripe Price IDs for Pro plan.                                    |
-| `STRIPE_PRICE_POWER_MONTHLY` / `STRIPE_PRICE_POWER_YEARLY`   | —        | Stripe Price IDs for Power plan.                                  |
-| `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`                    | —        | Razorpay API credentials.                                         |
-| `RAZORPAY_WEBHOOK_SECRET`                                    | —        | Razorpay webhook signing secret.                                  |
-| `RAZORPAY_PLAN_PRO_MONTHLY` / `RAZORPAY_PLAN_PRO_YEARLY`     | —        | Razorpay Plan IDs for Pro plan.                                   |
-| `RAZORPAY_PLAN_POWER_MONTHLY` / `RAZORPAY_PLAN_POWER_YEARLY` | —        | Razorpay Plan IDs for Power plan.                                 |
+| Variable                                                   | Default  | Description                                                                                                |
+| ---------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------- |
+| `BILLING_PROVIDER`                                         | `stripe` | Active gateway (`stripe` or `payu`). Auto-selects `payu` if Stripe is unconfigured and PayU is configured. |
+| `BILLING_GRACE_PERIOD_DAYS`                                | `5`      | Days before `past_due` subscriptions downgrade on reconciliation (`0–30`).                                 |
+| `STRIPE_SECRET_KEY`                                        | —        | Stripe secret API key (`sk_live_...`).                                                                     |
+| `STRIPE_WEBHOOK_SECRET`                                    | —        | Stripe signing secret (`whsec_...`).                                                                       |
+| `STRIPE_PRICE_PRO_MONTHLY` / `STRIPE_PRICE_PRO_YEARLY`     | —        | Stripe Price IDs for Pro plan.                                                                             |
+| `STRIPE_PRICE_POWER_MONTHLY` / `STRIPE_PRICE_POWER_YEARLY` | —        | Stripe Price IDs for Power plan.                                                                           |
+| `PAYU_MERCHANT_KEY` / `PAYU_MERCHANT_SALT`                 | —        | PayU merchant credentials.                                                                                 |
+| `PAYU_ENV`                                                 | `test`   | PayU environment (`test` or `live`).                                                                       |
+| `PAYU_WEBHOOK_SECRET`                                      | —        | PayU webhook signing secret.                                                                               |
+| `PAYU_CURRENCY`                                            | `INR`    | Currency passed to PayU checkout.                                                                          |
+| `PAYU_PAYMENT_URL` / `PAYU_INFO_URL`                       | —        | Optional endpoint overrides (defaults to `test.payu.in` in test mode, `secure`/`info.payu.in` in live).    |
+| `PAYU_AMOUNT_PRO_MONTHLY` / `PAYU_AMOUNT_PRO_YEARLY`       | —        | Optional Pro plan amount overrides in `PAYU_CURRENCY`.                                                     |
+| `PAYU_AMOUNT_POWER_MONTHLY` / `PAYU_AMOUNT_POWER_YEARLY`   | —        | Optional Power plan amount overrides in `PAYU_CURRENCY`.                                                   |
+
+### Transactional Email (Resend — Server-Only)
+
+| Variable                      | Default                            | Description                                                                |
+| ----------------------------- | ---------------------------------- | -------------------------------------------------------------------------- |
+| `RESEND_API_KEY`              | —                                  | Resend API key. If unset, emails are skipped safely with a structured log. |
+| `EMAIL_FROM`                  | `DockMore <onboarding@resend.dev>` | Verified sender address.                                                   |
+| `EMAIL_REPLY_TO`              | —                                  | Optional reply-to address (falls back to non-`.example` support email).    |
+| `EMAIL_VERIFICATION_REQUIRED` | `false`                            | When `true`, requires email verification before credential sign-in.        |
 
 ### Admin, Compliance, AI Studio & Monitoring
 
@@ -488,10 +503,10 @@ If you use Nginx instead of Caddy:
 
 DockMore uses a provider-independent billing service. Only verified server-side webhook events activate or modify subscriptions (`BillingWebhookEventModel` enforces idempotency).
 
-| Provider     | Webhook Endpoint URL                                               | Signing Secret Variable   |
-| ------------ | ------------------------------------------------------------------ | ------------------------- |
-| **Stripe**   | `POST https://app.yourdomain.com/api/v1/webhooks/billing/stripe`   | `STRIPE_WEBHOOK_SECRET`   |
-| **Razorpay** | `POST https://app.yourdomain.com/api/v1/webhooks/billing/razorpay` | `RAZORPAY_WEBHOOK_SECRET` |
+| Provider   | Endpoint / Callback URL                                                                                                                                            | Signing Secret Variable                      |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| **Stripe** | Webhook: `POST https://app.yourdomain.com/api/v1/webhooks/billing/stripe`                                                                                          | `STRIPE_WEBHOOK_SECRET`                      |
+| **PayU**   | Callback (`surl`/`furl`): `POST https://app.yourdomain.com/api/v1/billing/payu/callback` · Webhook: `POST https://app.yourdomain.com/api/v1/webhooks/billing/payu` | `PAYU_MERCHANT_SALT` / `PAYU_WEBHOOK_SECRET` |
 
 Configure your gateway dashboard to send subscription checkout, renewal, payment failure, cancellation, and refund events to the endpoint matching `BILLING_PROVIDER`.
 

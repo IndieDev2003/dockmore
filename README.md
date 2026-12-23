@@ -6,6 +6,15 @@ DockMore is a multi-tenant **Bring Your Own Storage (BYOS)** cloud-storage manag
 
 > **Deploying or self-hosting DockMore?** See the complete [Deployment & Self-Hosting Guide (DEPLOYMENT.md)](./DEPLOYMENT.md) for Docker Compose + Caddy TLS, production secrets, key rotation, workers, webhooks, and backup/restore scripts.
 
+### Full Documentation Suite
+
+- **[Documentation Hub (`docs/README.md`)](./docs/README.md)** — Central index and role-based reading paths
+- **[Architecture & App Structure (`docs/ARCHITECTURE.md`)](./docs/ARCHITECTURE.md)** — Topology, directory map, routes, full API catalog, and 35 Mongoose models
+- **[Inner Workings (`docs/INNER_WORKINGS.md`)](./docs/INNER_WORKINGS.md)** — Request lifecycle, uploads/downloads, verified transfers, billing (Stripe & PayU), workers, and security internals
+- **[OAuth Implementation & Setup (`docs/OAUTH.md`)](./docs/OAUTH.md)** — Social login, Better Auth storage OAuth, Cloudflare R2 control plane, legacy PKCE, and provider guides
+- **[Storage Configuration (`docs/STORAGE_CONFIGURATION.md`)](./docs/STORAGE_CONFIGURATION.md)** — Adapter contract, capabilities matrix, S3 presets/CORS/IAM/SSRF, OAuth drives, and extension checklist
+- **[Operations Runbook (`docs/OPERATIONS.md`)](./docs/OPERATIONS.md)** — Monitoring, secret rotation, backups, billing reconciliation, and rollbacks
+
 ---
 
 ## Table of Contents

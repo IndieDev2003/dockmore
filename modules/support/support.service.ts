@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db/mongoose";
+import { sanitizeEmailTagValue, sendEmail } from "@/lib/email/resend";
+import {
+  buildContactAdminAlertTemplate,
+  buildContactConfirmationTemplate,
+} from "@/lib/email/templates";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { ContactSubmissionModel } from "@/models/contact-submission.model";
 import { StorageConnectionModel } from "@/models/storage-connection.model";
@@ -483,8 +488,53 @@ export async function submitContactForm(input: {
     status: "new",
   });
 
+  const submissionId = doc._id.toString();
+  const category = input.category?.trim() || "general";
+  const adminRecipient =
+    process.env.EMAIL_REPLY_TO?.trim() || process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim();
+
+  const emailTasks: Promise<unknown>[] = [
+    sendEmail({
+      to: doc.email,
+      ...buildContactConfirmationTemplate({
+        name: doc.name,
+        subject: doc.subject,
+        submissionId,
+      }),
+      idempotencyKey: `contact-confirm-${submissionId}`,
+      tags: [
+        { name: "category", value: "contact_confirmation" },
+        { name: "topic", value: sanitizeEmailTagValue(category) },
+      ],
+    }),
+  ];
+
+  if (adminRecipient && !adminRecipient.toLowerCase().endsWith(".example")) {
+    emailTasks.push(
+      sendEmail({
+        to: adminRecipient,
+        replyTo: doc.email,
+        ...buildContactAdminAlertTemplate({
+          name: doc.name,
+          email: doc.email,
+          subject: doc.subject,
+          category,
+          message: doc.message,
+          submissionId,
+        }),
+        idempotencyKey: `contact-alert-${submissionId}`,
+        tags: [
+          { name: "category", value: "contact_alert" },
+          { name: "topic", value: sanitizeEmailTagValue(category) },
+        ],
+      }),
+    );
+  }
+
+  await Promise.allSettled(emailTasks);
+
   return {
-    id: doc._id.toString(),
+    id: submissionId,
     submittedAt: doc.createdAt.toISOString(),
   };
 }

@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { connectDB } from "@/lib/db/mongoose";
-import { AuthorizationError, RateLimitError, ValidationError } from "@/lib/errors";
+import { AppError, AuthorizationError, RateLimitError, ValidationError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { sanitizeRichHtml } from "@/lib/security/sanitize";
@@ -16,15 +16,39 @@ import {
 } from "@/providers/ai/contracts";
 import { getAIProvider, listAIProviderStatuses } from "@/providers/ai/registry";
 
+export function normalizeAllowedModels(
+  allowedModels: readonly string[],
+  defaultModel: string,
+): string[] {
+  const cleaned = Array.from(new Set(allowedModels.map((m) => m.trim()).filter(Boolean)));
+  if (cleaned.length === 0) {
+    return [];
+  }
+
+  // Migrate pre-Cloudflare allowlists that contain no @cf/ model identifiers.
+  const base = cleaned.some((m) => m.startsWith("@cf/"))
+    ? cleaned
+    : [...DEFAULT_WORKERS_AI_ALLOWED_MODELS];
+
+  const trimmedDefault = defaultModel.trim();
+  if (trimmedDefault && !base.includes(trimmedDefault)) {
+    return [trimmedDefault, ...base];
+  }
+
+  return base;
+}
+
 export async function getAISettings() {
   await connectDB();
   let doc = await AISettingsModel.findOne({ singletonKey: "default" }).lean();
   if (!doc) {
+    const initialDefaultModel =
+      process.env.CLOUDFLARE_AI_DEFAULT_MODEL?.trim() || DEFAULT_WORKERS_AI_MODEL;
     const created = await AISettingsModel.create({
       singletonKey: "default",
       defaultProvider: "cloudflare_workers_ai",
-      defaultModel: process.env.CLOUDFLARE_AI_DEFAULT_MODEL?.trim() || DEFAULT_WORKERS_AI_MODEL,
-      allowedModels: [...DEFAULT_WORKERS_AI_ALLOWED_MODELS],
+      defaultModel: initialDefaultModel,
+      allowedModels: normalizeAllowedModels(DEFAULT_WORKERS_AI_ALLOWED_MODELS, initialDefaultModel),
     });
     doc = created.toObject();
   }
@@ -35,10 +59,7 @@ export async function getAISettings() {
   const defaultModel = doc.defaultModel?.startsWith("@cf/")
     ? doc.defaultModel
     : process.env.CLOUDFLARE_AI_DEFAULT_MODEL?.trim() || DEFAULT_WORKERS_AI_MODEL;
-  const allowedModels =
-    doc.allowedModels.length > 0 && !doc.allowedModels.some((m) => m.startsWith("@cf/"))
-      ? [...DEFAULT_WORKERS_AI_ALLOWED_MODELS]
-      : doc.allowedModels;
+  const allowedModels = normalizeAllowedModels(doc.allowedModels, defaultModel);
 
   return {
     defaultProvider,
@@ -67,9 +88,29 @@ export async function updateAISettings(
   }>,
 ) {
   await connectDB();
+  const nextUpdates = { ...updates };
+  if (updates.defaultModel !== undefined || updates.allowedModels !== undefined) {
+    const existing = await AISettingsModel.findOne({ singletonKey: "default" }).lean();
+    const effectiveDefaultModel =
+      updates.defaultModel?.trim() ||
+      (existing?.defaultModel?.startsWith("@cf/")
+        ? existing.defaultModel
+        : process.env.CLOUDFLARE_AI_DEFAULT_MODEL?.trim() || DEFAULT_WORKERS_AI_MODEL);
+    const effectiveAllowedModels = updates.allowedModels ??
+      existing?.allowedModels ?? [...DEFAULT_WORKERS_AI_ALLOWED_MODELS];
+
+    if (updates.defaultModel !== undefined) {
+      nextUpdates.defaultModel = effectiveDefaultModel;
+    }
+    nextUpdates.allowedModels = normalizeAllowedModels(
+      effectiveAllowedModels,
+      effectiveDefaultModel,
+    );
+  }
+
   const doc = await AISettingsModel.findOneAndUpdate(
     { singletonKey: "default" },
-    { $set: { ...updates, updatedBy: adminUserId } },
+    { $set: { ...nextUpdates, updatedBy: adminUserId } },
     { upsert: true, new: true },
   ).lean();
 
@@ -371,7 +412,9 @@ export async function runAIGeneration(params: {
     const message = error instanceof Error ? error.message : "AI generation failed";
     logger.warn("AI generation error", {
       provider: providerId,
+      modelName,
       operation: params.operation,
+      ...(error instanceof AppError ? { code: error.code } : {}),
       message,
     });
 

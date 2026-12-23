@@ -97,6 +97,18 @@ const envSchema = z.object({
   REDIS_PASSWORD: z.string().optional(),
   ERROR_REPORTING_WEBHOOK_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
 
+  // Transactional email (Resend — server-only)
+  RESEND_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
+  EMAIL_REPLY_TO: z.string().optional(),
+  EMAIL_VERIFICATION_REQUIRED: z.preprocess(
+    emptyToUndefined,
+    z
+      .enum(["true", "false"])
+      .optional()
+      .transform((v) => v === "true"),
+  ),
+
   // Optional Search Console site verification tokens
   GOOGLE_SITE_VERIFICATION: z.string().optional(),
   BING_SITE_VERIFICATION: z.string().optional(),

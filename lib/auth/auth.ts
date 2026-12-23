@@ -14,6 +14,8 @@ import {
 } from "@/lib/auth/storage-oauth-providers";
 import { getMongoDb } from "@/lib/db/mongo-client";
 import { connectDB } from "@/lib/db/mongoose";
+import { isResendConfigured, sendEmail } from "@/lib/email/resend";
+import { buildResetPasswordTemplate, buildVerifyEmailTemplate } from "@/lib/email/templates";
 import { logger } from "@/lib/logger";
 import { ActivityLogModel } from "@/models/activity-log.model";
 import { FavoriteModel } from "@/models/favorite.model";
@@ -115,6 +117,10 @@ function computeAuthConfigFingerprint(): string {
     "DROPBOX_CLIENT_SECRET",
     "BOX_CLIENT_ID",
     "BOX_CLIENT_SECRET",
+    "RESEND_API_KEY",
+    "EMAIL_FROM",
+    "EMAIL_REPLY_TO",
+    "EMAIL_VERIFICATION_REQUIRED",
   ] as const;
 
   const digest = crypto.createHash("sha256");
@@ -154,13 +160,34 @@ async function createAuthInstance() {
       minPasswordLength: 8,
       maxPasswordLength: 128,
       autoSignIn: true,
+      requireEmailVerification: process.env.EMAIL_VERIFICATION_REQUIRED === "true",
       async sendResetPassword({ user, url }) {
-        // Production deployments should plug in a transactional email provider here.
+        await sendEmail({
+          to: user.email,
+          ...buildResetPasswordTemplate({ name: user.name, url }),
+          tags: [{ name: "category", value: "password_reset" }],
+        });
         // Never log raw reset tokens in production logs.
         logger.info("Password reset requested", {
           userId: user.id,
           email: user.email,
           ...(process.env.NODE_ENV !== "production" ? { resetUrl: url } : {}),
+        });
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: isResendConfigured(),
+      autoSignInAfterVerification: true,
+      async sendVerificationEmail({ user, url }) {
+        await sendEmail({
+          to: user.email,
+          ...buildVerifyEmailTemplate({ name: user.name, url }),
+          tags: [{ name: "category", value: "email_verification" }],
+        });
+        logger.info("Email verification requested", {
+          userId: user.id,
+          email: user.email,
+          ...(process.env.NODE_ENV !== "production" ? { verifyUrl: url } : {}),
         });
       },
     },
