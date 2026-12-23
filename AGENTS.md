@@ -8,12 +8,15 @@
 **UI:** shadcn/ui  
 **Database:** MongoDB Atlas + Mongoose  
 **Styling:** Tailwind CSS  
-**Billing:** Razorpay / Stripe through a provider-independent billing architecture  
+**Billing:** Stripe / PayU through a provider-independent billing architecture  
 **Background processing:** BullMQ + Redis  
-**Storage integrations:** AWS S3 SDK v3 (Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, Custom S3), Google Drive API v3, Dropbox API v2, Microsoft Graph API v1.0 (OneDrive), Box Content API v2.0  
+**Storage integrations:** AWS S3 SDK v3 (Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, DigitalOcean Spaces, Custom S3), Cloudflare R2 Control Plane (OAuth + REST v4), Google Drive API v3, Dropbox API v2, Microsoft Graph API v1.0 (OneDrive), Box Content API v2.0  
+**AI Studio:** Cloudflare Workers AI via Vercel AI SDK (`ai` + `@ai-sdk/openai-compatible`)  
+**Email:** Resend (`lib/email/resend.ts`)  
 **Language:** TypeScript  
+**Linting & Formatting:** Biome  
 **Testing:** Vitest + Playwright  
-**Deployment:** Docker  
+**Deployment:** Docker Compose + Caddy 2  
 
 **Product mission:** One platform to connect, manage, search, transfer, and organize files across multiple cloud-storage providers.
 
@@ -55,6 +58,12 @@ All AI agents and developers working on this repository MUST follow it.
 
 Before implementing features, inspect the existing repository and preserve working code and established conventions.
 
+## Repository documentation & verification commands
+
+- Full docs suite: [`docs/README.md`](./docs/README.md) · [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) · [`docs/INNER_WORKINGS.md`](./docs/INNER_WORKINGS.md) · [`docs/OAUTH.md`](./docs/OAUTH.md) · [`docs/STORAGE_CONFIGURATION.md`](./docs/STORAGE_CONFIGURATION.md) · [`DEPLOYMENT.md`](./DEPLOYMENT.md) · [`docs/OPERATIONS.md`](./docs/OPERATIONS.md)
+- Verification commands: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm test:security`, `pnpm test:perf`, `pnpm test:e2e`, and `MONGODB_URI="" pnpm build` (use empty `MONGODB_URI` when building without a live/seeded database under `cacheComponents: true`).
+- Never read, commit, or expose `.env.local` or `.production` secrets; reference `.env.example` and `lib/env.ts`.
+
 ---
 
 # 2. Product Overview
@@ -74,12 +83,16 @@ Supported providers:
 - DigitalOcean Spaces (`preset: "digitalocean_spaces"`)
 - Custom S3-compatible storage (`preset: "custom_s3"`)
 
-### OAuth 2.0 cloud drives (PKCE + server-streamed transfers)
+### OAuth 2.0 cloud drives (Better Auth `genericOAuth` + PKCE + server-streamed transfers)
 
-- Google Drive (`provider: "google_drive"`)
-- Dropbox (`provider: "dropbox"`)
-- Microsoft OneDrive (`provider: "onedrive"`)
-- Box (`provider: "box"`)
+- Google Drive (`provider: "google_drive"`, Better Auth ID: `storage_google_drive`)
+- Dropbox (`provider: "dropbox"`, Better Auth ID: `storage_dropbox`)
+- Microsoft OneDrive (`provider: "onedrive"`, Better Auth ID: `storage_onedrive`)
+- Box (`provider: "box"`, Better Auth ID: `storage_box`)
+
+### Control-plane OAuth integration
+
+- Cloudflare R2 Control Plane (`storage_cloudflare_r2` via `modules/cloudflare/cloudflare-r2.service.ts`): account discovery, R2 bucket creation, and live bucket object/byte usage metrics alongside S3 data-plane access.
 
 Future next-wave providers (not yet implemented):
 
@@ -252,6 +265,14 @@ Authentication and subscription billing must remain independent.
 
 Obtain the authenticated user from the verified server session. Never accept a browser-provided user ID as proof of identity.
 
+### Current Better Auth implementation notes
+
+- Social login providers (`lib/auth/oauth-config.ts`): `google`, `github`, `microsoft`, and `cloudflare` (`AUTH_*` vars fall back to provider vars, except setting `AUTH_CLOUDFLARE_CLIENT_ID` isolates social login from `CLOUDFLARE_*` R2 settings; supports `client_secret_basic`, `client_secret_post`, and public PKCE `none`).
+- Plugins (`lib/auth/auth.ts`): `expo()` (`@better-auth/expo`), `genericOAuth()` for `storage_*` connections (`disableSignUp: true`), and `nextCookies()`.
+- Account linking: `trustedProviders` includes social + `storage_*` providers; `before` hook blocks using `storage_*` for `/sign-in/social` (`STORAGE_PROVIDER_SIGNIN_NOT_ALLOWED`) and prevents unlinking the user's last sign-in method (`FAILED_TO_UNLINK_LAST_ACCOUNT`); OAuth-only users can set a password via `POST /api/v1/account/set-password`.
+- Emails: verification and password-reset emails send via Resend (`lib/email/resend.ts`); `EMAIL_VERIFICATION_REQUIRED=true` enforces verification before credential sign-in.
+- Admin bootstrap: emails listed in `DOCKMORE_ADMIN_EMAILS` are promoted to `super_admin` in `ensureUserBootstrap()` (`modules/workspaces/workspace.service.ts`).
+
 ---
 
 # 6. Multi-Tenant Architecture
@@ -301,30 +322,33 @@ Future workspace support may include teams and organizations, but it is not part
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js App Router |
-| Backend | Next.js Route Handlers |
-| Language | TypeScript |
-| UI | shadcn/ui |
-| Styling | Tailwind CSS |
-| Authentication | Better Auth |
+| Frontend | Next.js 16 App Router (`cacheComponents`, `partialPrefetching`, `reactCompiler`) + React 19 |
+| Backend | Next.js Route Handlers (`/api/auth/[...all]`, `/api/v1/*`) |
+| Language | TypeScript 5 |
+| UI | shadcn/ui (`@base-ui/react`) |
+| Styling | Tailwind CSS 4 |
+| Authentication | Better Auth (`better-auth`, `@better-auth/expo`, `genericOAuth`) |
 | Database | MongoDB Atlas |
-| ODM | Mongoose |
-| Validation | Zod |
-| Server state | TanStack Query |
-| Forms | TanStack Form |
+| ODM | Mongoose 9 |
+| Validation | Zod 4 |
+| Server state | TanStack Query 5 |
+| Forms | TanStack Form 1 |
 | Notifications | Sonner |
-| Queues | BullMQ |
-| Queue storage | Redis |
+| Queues | BullMQ 6 |
+| Queue storage | Redis 8 (`ioredis`) |
 | S3 integration | AWS SDK v3 (S3, R2, Backblaze B2, Wasabi, DO Spaces, Custom S3) |
-| Google Drive | Google Drive API v3 |
-| Dropbox | Dropbox API v2 (native fetch REST adapter) |
-| Microsoft OneDrive | Microsoft Graph API v1.0 (native fetch REST adapter) |
-| Box | Box Content API v2.0 (native fetch REST adapter) |
-| Billing | Razorpay / Stripe adapters |
-| Rich text editor | Tiptap |
-| AI integration | Provider-independent AI adapter |
+| Cloudflare R2 Control Plane | Better Auth OAuth + Cloudflare REST API v4 (`modules/cloudflare/`) |
+| Google Drive | Google Drive API v3 (`@googleapis/drive`) |
+| Dropbox | Dropbox API v2 (native `fetch` REST adapter) |
+| Microsoft OneDrive | Microsoft Graph API v1.0 (native `fetch` REST adapter) |
+| Box | Box Content API v2.0 (native `fetch` REST adapter) |
+| Billing | Stripe / PayU adapters (`lib/billing/adapters/`) |
+| Rich text editor | Tiptap 3 + `sanitize-html` |
+| AI integration | Cloudflare Workers AI via Vercel AI SDK (`ai` + `@ai-sdk/openai-compatible`) behind `providers/ai/` |
+| Transactional email | Resend (`lib/email/resend.ts`) |
+| Linting / Formatting | Biome |
 | Testing | Vitest + Playwright |
-| Deployment | Docker |
+| Deployment | Docker Compose + Caddy 2 reverse proxy |
 
 Use a separate worker process for long-running background jobs.
 
@@ -368,18 +392,19 @@ DockMore
 │   └── AI content assistance
 │
 ├── Provider Adapters
-│   ├── S3
-│   ├── Cloudflare R2
-│   └── Google Drive
+│   ├── Storage: S3-compatible (R2, AWS S3, B2, Wasabi, DO Spaces, Custom S3), Google Drive, Dropbox, OneDrive, Box
+│   ├── Control Plane: Cloudflare R2 OAuth REST v4
+│   ├── Billing: Stripe, PayU
+│   └── AI: Cloudflare Workers AI (Vercel AI SDK)
 │
-├── Background Worker
-│   ├── Transfers
-│   ├── Synchronization
-│   ├── Indexing
-│   ├── Notifications
-│   ├── AI content jobs
-│   ├── Billing reconciliation
-│   └── Cleanup
+├── Background Worker (7 active BullMQ workers in workers/index.ts)
+│   ├── Transfers (dockmore-transfers)
+│   ├── Indexing (dockmore-indexing)
+│   ├── Synchronization (dockmore-sync)
+│   ├── Cleanup (dockmore-cleanup, scheduled every 30m)
+│   ├── Billing reconciliation (dockmore-billing-reconciliation, scheduled every 60m)
+│   ├── Notifications (dockmore-notifications)
+│   └── Content publisher (dockmore-content, human-scheduled blogs every 5m)
 │
 ├── MongoDB Atlas
 ├── Redis / BullMQ
@@ -402,108 +427,62 @@ Keep provider, billing, and AI integrations behind independent interfaces.
 Adapt the existing repository rather than blindly recreating it.
 
 ```text
-src/
-├── app/
-│   ├── (marketing)/
-│   │   ├── page.tsx
-│   │   ├── features/
-│   │   ├── solutions/
-│   │   ├── integrations/
-│   │   ├── providers/
-│   │   ├── pricing/
-│   │   ├── compare/
-│   │   ├── blogs/
-│   │   ├── help/
-│   │   ├── contact/
-│   │   ├── about/
-│   │   ├── faq/
-│   │   └── legal/
-│   │
-│   ├── (auth)/
-│   │   ├── login/
-│   │   ├── register/
-│   │   ├── forgot-password/
-│   │   └── verify-email/
-│   │
-│   ├── dashboard/
-│   │   ├── page.tsx
-│   │   ├── explorer/
-│   │   ├── connections/
-│   │   ├── transfers/
-│   │   ├── search/
-│   │   ├── favorites/
-│   │   ├── recent/
-│   │   ├── billing/
-│   │   ├── usage/
-│   │   ├── support/
-│   │   └── settings/
-│   │
-│   ├── admin/
-│   │   ├── page.tsx
-│   │   ├── users/
-│   │   ├── workspaces/
-│   │   ├── subscriptions/
-│   │   ├── payments/
-│   │   ├── plans/
-│   │   ├── usage/
-│   │   ├── connections/
-│   │   ├── transfers/
-│   │   ├── blogs/
-│   │   ├── ai/
-│   │   ├── support/
-│   │   ├── content/
-│   │   ├── seo/
-│   │   ├── settings/
-│   │   └── audit-logs/
-│   │
-│   └── api/
-│       └── v1/
-│
-├── components/
-│   ├── ui/
-│   ├── marketing/
-│   ├── seo/
-│   ├── dashboard/
-│   ├── explorer/
-│   ├── billing/
-│   ├── support/
-│   ├── blog/
-│   └── admin/
-│
-├── modules/
-│   ├── auth/
-│   ├── users/
-│   ├── workspaces/
-│   ├── subscriptions/
-│   ├── billing/
-│   ├── entitlements/
-│   ├── usage/
-│   ├── storage/
-│   ├── files/
-│   ├── transfers/
-│   ├── search/
-│   ├── support/
-│   ├── blogs/
-│   ├── ai/
-│   └── seo/
-│
-├── providers/
-│   ├── storage/
-│   ├── billing/
-│   └── ai/
-│
-├── models/
-├── services/
-├── hooks/
-├── lib/
-├── config/
-└── types/
+app/
+├── (marketing)/              # Public SEO pages (/, features, integrations, providers, solutions, pricing, compare, blogs, docs, help, faq, support, contact, about, status, terms, privacy, refund-policy, cancellation-policy, shipping-delivery, legal)
+├── (auth)/                   # login, register, forgot-password, reset-password, verify-email
+├── (dashboard)/              # Authenticated workspace shell (dashboard, explorer, connections, transfers, search, favorites, recent, billing, usage, dashboard/support, settings)
+├── admin/                    # RBAC admin console (overview, users, workspaces, plans, subscriptions, payments, connections, transfers, blogs, ai, seo, support, settings, audit-logs)
+├── api/
+│   ├── auth/[...all]/        # Better Auth handler
+│   └── v1/                   # Versioned REST API
+├── blogs/rss.xml/            # RSS feed
+├── layout.tsx                # Root layout, fonts, JSON-LD, AppProviders
+├── sitemap.ts / robots.ts / manifest.ts
+└── opengraph-image.tsx / twitter-image.tsx
 
-worker/
+components/
+├── ui/                       # shadcn/ui primitives (@base-ui/react)
+├── admin/ auth/ billing/ blog/ connections/ dashboard/ explorer/ favorites/
+├── forms/ layout/ marketing/ providers/ recent/ search/ seo/ settings/
+└── support/ transfers/ usage/
+
+modules/                      # Domain services (business logic outside route handlers)
+├── activity/ admin/ ai/ billing/ blogs/ cloudflare/ connections/ dashboard/
+├── entitlements/ favorites/ files/ help/ indexing/ notifications/ preferences/
+└── recent/ search/ seo/ support/ transfers/ uploads/ usage/ workspaces/
+
+providers/
+├── contracts/storage-provider.ts
+├── registry.ts
+├── s3/s3.adapter.ts
+├── google-drive/google-drive.adapter.ts
+├── dropbox/dropbox.adapter.ts
+├── onedrive/onedrive.adapter.ts
+├── box/box.adapter.ts
+└── ai/                       # contracts.ts, registry.ts, cloudflare-workers-ai.adapter.ts
+
+models/                       # 35 Mongoose schemas
+lib/
+├── api/ auth/ authorization/ billing/ crypto/ db/ email/ errors/
+├── logger/ monitoring/ queue/ security/ seo/ utils/ validation/
+└── env.ts, serialization.ts, utils.ts
+
+workers/                      # Dedicated BullMQ worker process (pnpm worker)
 ├── index.ts
-├── processors/
-├── queues/
-└── services/
+├── transfer.worker.ts
+├── indexing.worker.ts
+├── sync.worker.ts
+├── cleanup.worker.ts
+├── billing-reconciliation.worker.ts
+├── notification.worker.ts
+└── content.worker.ts
+
+config/                       # plans.ts, site.ts
+hooks/                        # Reusable client hooks
+docker/                       # Caddyfile
+docs/                         # Full documentation suite
+scripts/                      # MongoDB backup/restore-test & icon scripts
+tests/                        # unit/, security/, performance/, e2e/
 ```
 
 ---
@@ -512,39 +491,13 @@ worker/
 
 Use MongoDB and Mongoose.
 
-Core collections:
+Implemented **35 Mongoose models** in `models/` (authentication collections `user`, `session`, `account`, and `verification` remain managed by Better Auth):
 
-- User profile data (authentication records remain managed by Better Auth).
-- Workspace.
-- WorkspaceMember (future).
-- Subscription.
-- Payment.
-- Invoice.
-- PlanDefinition.
-- UsageRecord.
-- UsageAggregation.
-- StorageConnection.
-- FileMetadata.
-- TransferJob.
-- SyncState.
-- UploadSession.
-- Favorite.
-- RecentFile.
-- ActivityLog.
-- Notification.
-- SupportTicket.
-- SupportMessage.
-- BlogPost.
-- BlogCategory.
-- BlogTag.
-- BlogRevision.
-- MediaAsset.
-- AIContentGeneration.
-- SEOSettings.
-- SitePage.
-- FAQItem.
-- BillingWebhookEvent.
-- WebhookSubscription.
+- **Account & Tenant (5):** `UserProfile`, `Workspace`, `UserPreference`, `ActivityLog`, `Notification`.
+- **Storage, Files, Transfers & Sync (9):** `StorageConnection`, `FileCache`, `UploadSession`, `TransferJob`, `SyncJob`, `Favorite`, `RecentFile`, `WebhookSubscription`, `MediaAsset`.
+- **Billing, Plans & Usage (7):** `PlanDefinition`, `Subscription`, `Payment`, `Invoice`, `BillingWebhookEvent`, `UsageRecord`, `UsageAggregation`.
+- **Support & Contact (3):** `SupportTicket`, `SupportMessage`, `ContactSubmission`.
+- **Blog CMS, Help, SEO & AI Studio (11):** `BlogPost`, `BlogCategory`, `BlogTag`, `BlogRevision`, `HelpArticle`, `FAQItem`, `SitePage`, `SEOSettings`, `AISettings`, `AIPromptTemplate`, `AIContentGeneration`.
 
 All customer-owned records must be tenant-scoped.
 
@@ -623,6 +576,7 @@ Supported integrations:
 3. **Dropbox** (`providers/dropbox/dropbox.adapter.ts`): Dropbox API v2 native `fetch` adapter using normalized `path_lower` identifiers (matching `DeletedMetadata` entries during incremental cursor sync via `/2/files/list_folder/get_latest_cursor`), chunked upload sessions above 8 MB, live `/users/get_space_usage` quota, and `/2/auth/token/revoke`.
 4. **Microsoft OneDrive** (`providers/onedrive/onedrive.adapter.ts`): Microsoft Graph API v1.0 native `fetch` adapter using `driveItem.id` (`"root"` for root), configurable `MICROSOFT_TENANT_ID` (default `"common"`), 320 KiB-aligned resumable upload sessions above 4 MB, bounded async monitor polling for `POST .../copy`, Graph delta link sync (`/me/drive/root/delta`), and live quota. Note: Microsoft identity platform does not provide a single-token revoke endpoint; disconnecting deletes DockMore's encrypted credentials immediately.
 5. **Box** (`providers/box/box.adapter.ts`): Box Content API v2.0 native `fetch` adapter using typed `file:<id>` / `folder:<id>` identifiers (`folder:0` for root) to prevent file/folder ID collisions, SHA-1 verified chunked upload sessions above 20 MB, User Events incremental sync (`stream_type=changes`), `/oauth2/revoke`, and `space_amount <= 0` unlimited-plan quota handling.
+6. **Cloudflare R2 Control Plane** (`modules/cloudflare/cloudflare-r2.service.ts`): Complementary OAuth + Cloudflare REST API v4 integration (`storage_cloudflare_r2`) for account discovery, R2 bucket creation, and live bucket object/byte usage metrics alongside S3 data-plane access.
 
 Implementation invariants:
 
@@ -640,7 +594,7 @@ When adding a new storage provider or S3 preset, update every layer below consis
 2. **Mongoose enums (`models/storage-connection.model.ts`, `models/webhook-subscription.model.ts`)**: Derived from `PROVIDER_TYPES`.
 3. **Environment & labels (`lib/env.ts`, `.env.example`, `lib/utils/format.ts`)**: Add server-only OAuth credentials/redirect vars and display labels in `getProviderLabel()`.
 4. **Adapter & registry (`providers/<name>/<name>.adapter.ts`, `providers/registry.ts`)**: Implement `StorageProviderAdapter` (plus OAuth helpers if OAuth), declare honest `ProviderCapabilities`, register in `getProviderCatalog()`, `getDefaultCapabilities()`, and `createProviderAdapter()`.
-5. **OAuth flow & lifecycle (`lib/auth/oauth-state.ts`, `app/api/v1/connections/oauth/[provider]/`, `modules/connections/connection.service.ts`)**: Support provider in the dynamic OAuth authorize/callback handlers, token refresh persistence, and best-effort token revocation on disconnect.
+5. **OAuth flow & lifecycle (`lib/auth/storage-oauth-providers.ts`, `lib/auth/storage-oauth.ts`, `lib/auth/storage-oauth-sync.ts`, `lib/auth/oauth-state.ts`, `app/api/v1/connections/oauth/[provider]/`, `modules/connections/connection.service.ts`)**: Register the provider in Better Auth `genericOAuth` (primary) and dynamic legacy PKCE authorize/callback handlers, persist refreshed tokens, and perform best-effort token revocation on disconnect.
 6. **Cache cleanup (`modules/files/file.service.ts`)**: Ensure folder deletion cleans up cached descendant rows correctly for both path-keyed and ID-keyed providers.
 7. **Dashboard & SEO UI (`components/connections/connections-view.tsx`, `components/explorer/explorer-view.tsx`, `components/search/search-view.tsx`, `config/site.ts`, `app/(marketing)/providers/page.tsx`)**: Expose presets/OAuth cards, explorer/search filters, and accurate `/integrations/<slug>` documentation (auto-included in `app/sitemap.ts`).
 8. **Automated tests (`tests/unit/`, `tests/security/security-hardening.test.ts`)**: Mock network APIs, verify single-flight token refresh, server-only OAuth streaming, and SSRF protections.
@@ -744,7 +698,7 @@ Do not implement automatic two-way content synchronization or deletion propagati
 
 Billing must be provider-independent.
 
-Create adapters for Razorpay and Stripe.
+Implemented adapters: **Stripe** (`lib/billing/adapters/stripe.adapter.ts`, HMAC-SHA256 webhook verification with 300s tolerance at `/api/v1/webhooks/billing/stripe`) and **PayU** (`lib/billing/adapters/payu.adapter.ts`, SHA-512 forward/reverse/command hash verification at `/api/v1/billing/payu/callback` and `/api/v1/webhooks/billing/payu`), selected via `BILLING_PROVIDER` in `lib/billing/registry.ts`.
 
 ```ts
 interface BillingProvider {
@@ -1363,6 +1317,8 @@ The system must not be locked to one AI provider.
 
 Allow authorized administrators to configure model providers and default models.
 
+**Current implementation note:** Admin AI Studio uses **Cloudflare Workers AI** via the Vercel AI SDK (`ai` + `@ai-sdk/openai-compatible`) in `providers/ai/cloudflare-workers-ai.adapter.ts`, supporting direct account endpoints, Cloudflare AI Gateway (`CLOUDFLARE_AI_GATEWAY_ID`), or explicit `CLOUDFLARE_AI_BASE_URL` overrides. `DEFAULT_WORKERS_AI_ALLOWED_MODELS` in `providers/ai/contracts.ts` includes `@cf/google/gemma-4-26b-a4b-it`; `normalizeAllowedModels()` in `modules/ai/ai.service.ts` guarantees the active `defaultModel` stays permitted whenever `allowedModels` is non-empty (leaving `[]` unrestricted); `extractCloudflareWorkersAIError()` surfaces sanitized upstream Cloudflare errors (with Bearer tokens redacted) and uses a 90s timeout.
+
 ## 19.4 AI blog tools
 
 Provide the following AI-assisted actions:
@@ -1658,18 +1614,20 @@ Initial roles:
 - `support_admin`
 - `billing_admin`
 
-Suggested permissions:
+Implemented capability matrix (`lib/authorization/admin-rbac.ts`):
 
-| Capability | Super admin | Admin | Content admin | Support admin | Billing admin |
+| Capability | `super_admin` | `admin` | `content_admin` | `support_admin` | `billing_admin` |
 |---|---|---|---|---|---|
-| Full system settings | Yes | Configurable | No | No | No |
-| User management | Yes | Yes | No | Limited | Limited |
-| Blog management | Yes | Yes | Yes | No | No |
-| AI blog tools | Yes | Yes | Yes | No | No |
-| Support tickets | Yes | Yes | No | Yes | No |
-| Billing management | Yes | Configurable | No | No | Yes |
-| Plan management | Yes | Configurable | No | No | Configurable |
-| Audit logs | Yes | Configurable | No | Limited | Limited |
+| `overview` | Yes | Yes | Yes | Yes | Yes |
+| `system_settings` | Yes | Yes | No | No | No |
+| `user_management` | Yes | Yes | No | Yes | Yes |
+| `blog_management` | Yes | Yes | Yes | No | No |
+| `ai_tools` | Yes | Yes | Yes | No | No |
+| `support_tickets` | Yes | Yes | No | Yes | No |
+| `billing_management` | Yes | Yes | No | No | Yes |
+| `plan_management` | Yes | Yes | No | No | Yes |
+| `seo_management` | Yes | Yes | Yes | No | No |
+| `audit_logs` | Yes | Yes | No | Yes | Yes |
 
 All sensitive admin actions must be logged.
 
@@ -1717,7 +1675,7 @@ Support:
 - Support ticket updates.
 - Security notifications.
 
-Support in-app and email notifications.
+Support in-app and email notifications (transactional emails implemented via **Resend** in `lib/email/resend.ts` and `lib/email/templates.ts`; skips gracefully with structured logging when `RESEND_API_KEY` is unset).
 
 Respect applicable consent and unsubscribe requirements for marketing messages.
 
@@ -1746,23 +1704,19 @@ Respect applicable consent and unsubscribe requirements for marketing messages.
 
 ## OAuth
 
-- Validate state using AES-256-GCM encrypted `httpOnly` state cookies bound with user/provider AAD (`lib/auth/oauth-state.ts`) and constant-time comparison (`crypto.timingSafeEqual`).
-- Use PKCE (`S256`) across Google Drive, Dropbox, Microsoft OneDrive, and Box.
-- Route OAuth authorize/callback requests through `/api/v1/connections/oauth/[provider]/{authorize,callback}` (and keep `/api/v1/connections/google/{authorize,callback}` as a backward-compatible alias).
-- Store server-only OAuth credentials via `GOOGLE_*`, `DROPBOX_*`, `MICROSOFT_*`, and `BOX_*` environment variables (never exposed to browser code).
-- Validate redirect URIs.
-- Secure encrypted refresh-token storage and persist rotated refresh tokens via `onTokensRefreshed`.
-- Handle expiration and best-effort revocation on disconnect (noting Microsoft identity platform has no single-token revoke endpoint).
+- **Social Login (Better Auth):** `google`, `github`, `microsoft`, and `cloudflare` (`lib/auth/oauth-config.ts`); `AUTH_CLOUDFLARE_CLIENT_ID` isolates login from `CLOUDFLARE_*` R2 settings; supports `client_secret_basic`, `client_secret_post`, and public PKCE `none`.
+- **Storage OAuth (Better Auth `genericOAuth` primary):** `storage_google_drive`, `storage_dropbox`, `storage_onedrive`, `storage_box`, and `storage_cloudflare_r2` (`lib/auth/storage-oauth.ts`), with `pkce: true`, `disableSignUp: true`, and a `before` hook blocking `/sign-in/social` for `storage_*`.
+- **Token Bridging & Orphan Cleanup:** `/api/v1/connections/oauth/better-auth/complete` bridges linked accounts into `StorageConnectionModel` (AES-256-GCM envelope-encrypted) via `lib/auth/storage-oauth-sync.ts`, cleaning up orphaned Better Auth accounts if creation fails (e.g., plan limit).
+- **Legacy Direct PKCE Flow:** Validate state using AES-256-GCM encrypted `httpOnly` state cookies bound with user/provider AAD (`lib/auth/oauth-state.ts`) and constant-time comparison (`crypto.timingSafeEqual`) via `/api/v1/connections/oauth/[provider]/{authorize,callback}` and `/api/v1/connections/google/{authorize,callback}`.
+- Store server-only OAuth credentials via `AUTH_*`, `GOOGLE_*`, `DROPBOX_*`, `MICROSOFT_*`, `BOX_*`, and `CLOUDFLARE_*` environment variables (never exposed to browser code).
+- Validate redirect URIs, serialize token refreshes with a single-flight lock, persist rotated refresh tokens via `onTokensRefreshed` (and sync back via `updateBetterAuthStorageTokens`), and perform best-effort revocation on disconnect (noting Microsoft identity platform has no single-token revoke endpoint).
 
 ## Custom S3 endpoint security
 
-- HTTPS by default.
-- DNS validation.
-- Block loopback and private addresses.
-- Block link-local and metadata endpoints.
-- Prevent DNS rebinding.
-- Restrict redirects.
-- Control outbound network access.
+- Implemented in `lib/security/ssrf.ts` (`validateExternalS3Endpoint`).
+- HTTPS enforced in production (`NODE_ENV=production`).
+- DNS validation (`dns.lookup(..., { all: true, verbatim: true })`), blocking loopback, RFC1918 private, link-local, metadata (`169.254.169.254`), `.local`/`.internal`, and embedded URL credentials.
+- Explicit opt-in `ALLOW_PRIVATE_S3_ENDPOINTS=true` only for trusted self-hosted/internal MinIO or LAN setups (keep `false` on public multi-tenant deployments).
 
 ## AI security
 
@@ -1824,24 +1778,34 @@ Use `/api/v1`.
 Core routes:
 
 ```text
+/api/auth/[...all]
+/api/v1/auth/providers
+/api/v1/account/set-password
+/api/v1/preferences
+/api/v1/onboarding/complete
 /api/v1/workspaces
 /api/v1/connections
+/api/v1/connections/oauth/better-auth/{complete,sync}
+/api/v1/connections/oauth/:provider/{authorize,callback}
+/api/v1/cloudflare/{status,buckets}
 /api/v1/files
+/api/v1/folders
+/api/v1/uploads/{init,complete}
+/api/v1/uploads/:id/{part,abort}
 /api/v1/transfers
 /api/v1/search
+/api/v1/favorites
+/api/v1/recent
+/api/v1/dashboard
 /api/v1/sync
-/api/v1/billing
+/api/v1/billing/{plans,subscription,checkout,verify,portal,cancel,payments,invoices,payu/callback}
 /api/v1/usage
-/api/v1/support/tickets
-/api/v1/support/messages
-/api/v1/admin/users
-/api/v1/admin/plans
-/api/v1/admin/subscriptions
-/api/v1/admin/payments
-/api/v1/admin/blogs
-/api/v1/admin/ai
-/api/v1/admin/support
-/api/v1/admin/seo
+/api/v1/notifications
+/api/v1/support/{tickets,messages}
+/api/v1/contact
+/api/v1/help/feedback
+/api/v1/health
+/api/v1/admin/{overview,monitoring,users,workspaces,plans,subscriptions,payments,billing,connections,transfers,blogs,ai,help-articles,support,seo,audit-logs}
 /api/v1/webhooks/billing/:provider
 /api/v1/webhooks/storage/:provider
 ```
@@ -1866,14 +1830,14 @@ Public endpoints must have appropriate abuse protection.
 
 # 26. Deployment and Infrastructure
 
-Use Docker Compose for initial deployment.
+Use Docker Compose (`docker-compose.yml`) with `caddy` (`docker/Caddyfile`, 110 MB body limit, auto TLS), `web` (Next.js server), `worker` (`pnpm worker`), and `redis` (Redis 8 with AOF + `--requirepass` on `dockmore_internal`, `internal: true`). Build without live runtime DB secrets using `MONGODB_URI="" pnpm build`. Use `scripts/backup-mongodb.{sh,ps1}` and `scripts/restore-test.sh` for backups and non-destructive restore checks. Full details: [`DEPLOYMENT.md`](./DEPLOYMENT.md) and [`docs/OPERATIONS.md`](./docs/OPERATIONS.md).
 
 Services:
 
-- Next.js application.
-- Background worker.
-- Redis.
-- Reverse proxy.
+- Next.js application (`web`).
+- Background worker (`worker`).
+- Redis (`redis`).
+- Reverse proxy (`caddy`).
 
 External services:
 
@@ -2047,7 +2011,7 @@ Test:
 
 # 29. Implementation Roadmap
 
-## Phase 1 — Foundation
+## Phase 1 — Foundation *(Implemented)*
 
 - Next.js setup.
 - Better Auth.
@@ -2057,7 +2021,7 @@ Test:
 - shadcn/ui design system.
 - Public website foundation.
 
-## Phase 2 — SaaS subscriptions
+## Phase 2 — SaaS subscriptions *(Implemented)*
 
 - Plans.
 - Subscription models.
@@ -2068,7 +2032,7 @@ Test:
 - Billing adapters.
 - Payment webhooks.
 
-## Phase 3 — Compliance and public trust
+## Phase 3 — Compliance and public trust *(Implemented)*
 
 - About page.
 - Contact page.
@@ -2081,7 +2045,7 @@ Test:
 - FAQ.
 - Support entry point.
 
-## Phase 4 — Storage providers
+## Phase 4 — Storage providers *(Implemented)*
 
 - Provider contract.
 - S3 adapter.
@@ -2090,7 +2054,7 @@ Test:
 - Google Drive.
 - Secure credentials.
 
-## Phase 5 — File management
+## Phase 5 — File management *(Implemented)*
 
 - Unified explorer.
 - Upload.
@@ -2100,7 +2064,7 @@ Test:
 - Favorites.
 - Recent files.
 
-## Phase 6 — Transfer engine
+## Phase 6 — Transfer engine *(Implemented)*
 
 - Redis.
 - BullMQ.
@@ -2111,7 +2075,7 @@ Test:
 - Cancellation.
 - Verification.
 
-## Phase 7 — SEO marketing website
+## Phase 7 — SEO marketing website *(Implemented)*
 
 - Feature pages.
 - Provider pages.
@@ -2123,7 +2087,7 @@ Test:
 - Structured data.
 - Internal linking.
 
-## Phase 8 — Blog and AI CMS
+## Phase 8 — Blog and AI CMS *(Implemented)*
 
 - Tiptap editor.
 - Blog management.
@@ -2136,7 +2100,7 @@ Test:
 - AI SEO assistance.
 - Human approval workflow.
 
-## Phase 9 — Customer support
+## Phase 9 — Customer support *(Implemented)*
 
 - Help center.
 - Knowledge base.
@@ -2144,7 +2108,7 @@ Test:
 - Admin ticket management.
 - Email notifications.
 
-## Phase 10 — Admin dashboard
+## Phase 10 — Admin dashboard *(Implemented)*
 
 - User management.
 - Billing management.
@@ -2157,7 +2121,7 @@ Test:
 - SEO settings.
 - Audit logs.
 
-## Phase 11 — Production hardening
+## Phase 11 — Production hardening *(Implemented)*
 
 - Security testing.
 - Performance testing.
