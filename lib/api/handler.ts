@@ -15,8 +15,30 @@ export interface ApiErrorResponse {
     code: string;
     message: string;
     category: string;
+    resolution?: string;
     details?: Record<string, unknown>;
   };
+}
+
+function getErrorResolution(category: string, code: string): string {
+  if (code === "RATE_LIMITED") {
+    return "Back off briefly and retry the request after honoring rate limit windows.";
+  }
+  if (code === "PLAN_UPGRADE_REQUIRED" || code === "USAGE_LIMIT_REACHED") {
+    return "Inspect active plan limits at /api/v1/billing/plans or upgrade your workspace plan at /billing.";
+  }
+  switch (category) {
+    case "authentication":
+      return "Authenticate via /.well-known/oauth-authorization-server or send a valid session cookie.";
+    case "authorization":
+      return "Ensure the authenticated user has permission and required OAuth scopes documented at /openapi.json.";
+    case "validation":
+      return "Check request parameters and payload schemas against /openapi.json.";
+    case "not_found":
+      return "Verify the resource ID or inspect /openapi.json and /docs for available API v1 endpoints.";
+    default:
+      return "Retry the request or consult /docs and /api/v1/health if the issue persists.";
+  }
 }
 
 export function apiOk<T>(data: T, status = 200): NextResponse<ApiSuccessResponse<T>> {
@@ -45,7 +67,13 @@ export function handleApiError(error: unknown): NextResponse<ApiErrorResponse> {
       })),
     });
     return NextResponse.json(
-      { ok: false, error: validationErr.toJSON() },
+      {
+        ok: false,
+        error: {
+          ...validationErr.toJSON(),
+          resolution: getErrorResolution(validationErr.category, validationErr.code),
+        },
+      },
       { status: validationErr.statusCode },
     );
   }
@@ -78,6 +106,7 @@ export function handleApiError(error: unknown): NextResponse<ApiErrorResponse> {
           code: error.code,
           message: error.message,
           category: error.category,
+          resolution: getErrorResolution(error.category, error.code),
           ...(error.details && (process.env.NODE_ENV !== "production" || exposeDetailsInProd)
             ? { details: error.details }
             : {}),
@@ -91,7 +120,13 @@ export function handleApiError(error: unknown): NextResponse<ApiErrorResponse> {
   captureException(error, { source: "api_handler" });
   const internal = new InternalError();
   return NextResponse.json(
-    { ok: false, error: internal.toJSON() },
+    {
+      ok: false,
+      error: {
+        ...internal.toJSON(),
+        resolution: getErrorResolution(internal.category, internal.code),
+      },
+    },
     { status: internal.statusCode },
   );
 }

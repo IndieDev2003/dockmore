@@ -89,12 +89,29 @@ describe("Cloudflare OAuth, Bucket Creation & R2 Usage", () => {
   });
 
   it("registers storage_cloudflare_r2 in genericOAuth with PKCE, disableSignUp, and scopes", () => {
+    expect(DEFAULT_CLOUDFLARE_R2_SCOPES).toEqual([
+      "user-details.read",
+      "account-settings.read",
+      "workers-r2.read",
+      "workers-r2.write",
+      "offline_access",
+    ]);
     expect(resolveCloudflareOAuthScopes({})).toEqual(DEFAULT_CLOUDFLARE_R2_SCOPES);
     expect(
       resolveCloudflareOAuthScopes({
-        CLOUDFLARE_OAUTH_SCOPES: "account.read, workers_r2.read workers_r2.write",
+        CLOUDFLARE_OAUTH_SCOPES: "account-settings.read, workers-r2.read workers-r2.write",
       }),
-    ).toEqual(["account.read", "workers_r2.read", "workers_r2.write"]);
+    ).toEqual(["account-settings.read", "workers-r2.read", "workers-r2.write"]);
+    expect(
+      resolveCloudflareOAuthScopes({
+        CLOUDFLARE_OAUTH_SCOPES: "user-details.read,account.read,workers_r2.read,workers_r2.write",
+      }),
+    ).toEqual([
+      "user-details.read",
+      "account-settings.read",
+      "workers-r2.read",
+      "workers-r2.write",
+    ]);
 
     const configs = buildBetterAuthStorageOAuthConfigs({
       CLOUDFLARE_CLIENT_ID: "cf-r2-id",

@@ -10,6 +10,19 @@ export function buildOrganizationJsonLd() {
     url: baseUrl,
     logo: buildCanonicalUrl("/icon-512.png"),
     email: SITE_CONFIG.supportEmail,
+    contactPoint: {
+      "@type": "ContactPoint",
+      email: SITE_CONFIG.supportEmail,
+      contactType: "customer support",
+    },
+    ...(SITE_CONFIG.businessAddress
+      ? {
+          address: {
+            "@type": "PostalAddress",
+            streetAddress: SITE_CONFIG.businessAddress,
+          },
+        }
+      : {}),
   };
 }
 

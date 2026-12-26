@@ -134,7 +134,9 @@ function computeAuthConfigFingerprint(): string {
 async function createAuthInstance() {
   const db = await getMongoDb();
   const baseURL =
-    process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+    process.env.BETTER_AUTH_URL?.trim() ||
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    "http://localhost:3000";
   const trustedOrigins = ["dockmore://*", "dockmore-dev://*"];
   for (const candidate of [
     baseURL,

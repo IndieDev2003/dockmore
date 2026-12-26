@@ -10,10 +10,17 @@ import { ONEDRIVE_SCOPES } from "@/providers/onedrive/onedrive.adapter";
 
 export const DEFAULT_CLOUDFLARE_R2_SCOPES = [
   "user-details.read",
-  "account.read",
-  "workers_r2.read",
-  "workers_r2.write",
+  "account-settings.read",
+  "workers-r2.read",
+  "workers-r2.write",
+  "offline_access",
 ];
+
+const CLOUDFLARE_LEGACY_SCOPE_ALIASES: Record<string, string> = {
+  "account.read": "account-settings.read",
+  "workers_r2.read": "workers-r2.read",
+  "workers_r2.write": "workers-r2.write",
+};
 
 export function resolveCloudflareOAuthScopes(env: OAuthEnvSource = process.env): string[] {
   const raw = readTrimmed(env, "CLOUDFLARE_OAUTH_SCOPES");
@@ -23,7 +30,8 @@ export function resolveCloudflareOAuthScopes(env: OAuthEnvSource = process.env):
   const parsed = raw
     .split(/[\s,]+/)
     .map((item) => item.trim())
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((item) => CLOUDFLARE_LEGACY_SCOPE_ALIASES[item] ?? item);
   return parsed.length > 0 ? Array.from(new Set(parsed)) : [...DEFAULT_CLOUDFLARE_R2_SCOPES];
 }
 

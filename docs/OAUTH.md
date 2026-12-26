@@ -80,7 +80,7 @@ flowchart LR
   - `none` (default when only `clientId` is set) — public PKCE client with `client_id` only and no secret
   - Implemented cleanly in `buildCloudflareTokenEndpointRequest()` in [`modules/cloudflare/cloudflare-r2.service.ts`](../modules/cloudflare/cloudflare-r2.service.ts).
 - **Scopes:** `CLOUDFLARE_OAUTH_SCOPES` (comma- or space-separated), defaulting to:
-  `user-details.read,account.read,workers_r2.read,workers_r2.write`
+  `user-details.read,account-settings.read,workers-r2.read,workers-r2.write,offline_access`
 - **Refresh & Disconnect:** Refreshes automatically when within `60s` of expiry. `DELETE /api/v1/cloudflare/status` performs best-effort revocation against `/oauth2/revoke` and deletes the Better Auth account record.
 
 > **Important Distinction:** Cloudflare R2 Control-Plane OAuth handles account discovery, bucket creation, and live bucket usage. Browsing, uploading, downloading, and transferring **files inside** an R2 bucket still requires connecting the bucket as an S3-compatible connection with an **R2 S3 API token** (Access Key ID + Secret Access Key).
@@ -192,14 +192,14 @@ Replace `http://localhost:3000` with your production `https://` origin (`BETTER_
    - **Grant types:** `authorization_code` (and `refresh_token` for R2 control plane)
    - **Token endpoint auth method:** `client_secret_basic`, `client_secret_post`, or `none` (public PKCE)
    - **Redirect URIs:** register `${BETTER_AUTH_URL}/api/auth/callback/cloudflare` (login) and/or `${BETTER_AUTH_URL}/api/auth/callback/storage_cloudflare_r2` (R2).
-   - **Scopes:** `user-details.read` for login; `user-details.read`, `account.read`, `workers_r2.read`, `workers_r2.write` for R2 (add `offline_access` if required for refresh tokens).
+   - **Scopes:** `user-details.read` for login; `user-details.read`, `account-settings.read`, `workers-r2.read`, `workers-r2.write`, `offline_access` for R2.
 2. **Option A — Shared client:**
 
    ```dotenv
    CLOUDFLARE_CLIENT_ID=your-client-id
    CLOUDFLARE_CLIENT_SECRET=your-client-secret # omit for public PKCE "none"
    CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD=client_secret_basic # client_secret_basic | client_secret_post | none
-   CLOUDFLARE_OAUTH_SCOPES=user-details.read,account.read,workers_r2.read,workers_r2.write
+   CLOUDFLARE_OAUTH_SCOPES=user-details.read,account-settings.read,workers-r2.read,workers-r2.write,offline_access
    ```
 3. **Option B — Separate clients (recommended least privilege):**
 
@@ -211,7 +211,7 @@ Replace `http://localhost:3000` with your production `https://` origin (`BETTER_
    CLOUDFLARE_CLIENT_ID=your-r2-client-id
    CLOUDFLARE_CLIENT_SECRET=your-r2-client-secret
    CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD=client_secret_basic
-   CLOUDFLARE_OAUTH_SCOPES=user-details.read,account.read,workers_r2.read,workers_r2.write
+   CLOUDFLARE_OAUTH_SCOPES=user-details.read,account-settings.read,workers-r2.read,workers-r2.write,offline_access
    ```
 
 ---

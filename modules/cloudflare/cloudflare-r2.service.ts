@@ -307,6 +307,11 @@ async function getValidCloudflareOAuthToken(userId: string): Promise<{
       accountId: account.id,
       authCtx,
     });
+  } else if (!refreshToken && typeof expiresAtMs === "number" && expiresAtMs <= Date.now()) {
+    throw new ProviderError("Cloudflare OAuth session expired. Please reconnect Cloudflare.", {
+      code: "CLOUDFLARE_OAUTH_EXPIRED",
+      statusCode: 401,
+    });
   }
 
   if (!accessToken) {

@@ -317,7 +317,7 @@ Cloudflare R2 integrates at **two complementary layers** in DockMore:
      CLOUDFLARE_CLIENT_SECRET=<your-cloudflare-client-secret>
      # Optional: client_secret_basic | client_secret_post | none
      CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD=
-     CLOUDFLARE_OAUTH_SCOPES=user-details.read,account.read,workers_r2.read,workers_r2.write
+     CLOUDFLARE_OAUTH_SCOPES=user-details.read,account-settings.read,workers-r2.read,workers-r2.write,offline_access
      ```
   3. In DockMore `/connections`, click **Connect Cloudflare** in the Cloudflare R2 panel, authorize scopes, choose your Cloudflare account, and create buckets as needed.
 
@@ -381,13 +381,13 @@ DockMore connects OAuth cloud drives primarily through **Better Auth Storage OAu
 
 ### OAuth Provider Summary
 
-| Provider          | Better Auth Callback URL (Primary)                           | Legacy Fallback Callback URL                                        | Scopes / Permissions                                              | Disconnect Revocation                                                          |
-| ----------------- | ------------------------------------------------------------ | ------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| **Google Drive**  | `${BETTER_AUTH_URL}/api/auth/callback/storage_google_drive`  | `${NEXT_PUBLIC_APP_URL}/api/v1/connections/google/callback`         | `drive`, `userinfo.email`                                         | Revokes refresh token via Google OAuth                                         |
-| **Dropbox**       | `${BETTER_AUTH_URL}/api/auth/callback/storage_dropbox`       | `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/dropbox/callback`  | `account_info.read`, `files.metadata.*`, `files.content.*`        | Calls `/2/auth/token/revoke`                                                   |
-| **OneDrive**      | `${BETTER_AUTH_URL}/api/auth/callback/storage_onedrive`      | `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/onedrive/callback` | `Files.ReadWrite`, `offline_access`, `User.Read`                  | Deletes DockMore credentials; Microsoft offers no single-token revoke endpoint |
-| **Box**           | `${BETTER_AUTH_URL}/api/auth/callback/storage_box`           | `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/box/callback`      | Read & write all files and folders                                | Calls `/oauth2/revoke`                                                         |
-| **Cloudflare R2** | `${BETTER_AUTH_URL}/api/auth/callback/storage_cloudflare_r2` | —                                                                   | `user-details.read,account.read,workers_r2.read,workers_r2.write` | Deletes DockMore credentials / token record                                    |
+| Provider          | Better Auth Callback URL (Primary)                           | Legacy Fallback Callback URL                                        | Scopes / Permissions                                                                      | Disconnect Revocation                                                          |
+| ----------------- | ------------------------------------------------------------ | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| **Google Drive**  | `${BETTER_AUTH_URL}/api/auth/callback/storage_google_drive`  | `${NEXT_PUBLIC_APP_URL}/api/v1/connections/google/callback`         | `drive`, `userinfo.email`                                                                 | Revokes refresh token via Google OAuth                                         |
+| **Dropbox**       | `${BETTER_AUTH_URL}/api/auth/callback/storage_dropbox`       | `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/dropbox/callback`  | `account_info.read`, `files.metadata.*`, `files.content.*`                                | Calls `/2/auth/token/revoke`                                                   |
+| **OneDrive**      | `${BETTER_AUTH_URL}/api/auth/callback/storage_onedrive`      | `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/onedrive/callback` | `Files.ReadWrite`, `offline_access`, `User.Read`                                          | Deletes DockMore credentials; Microsoft offers no single-token revoke endpoint |
+| **Box**           | `${BETTER_AUTH_URL}/api/auth/callback/storage_box`           | `${NEXT_PUBLIC_APP_URL}/api/v1/connections/oauth/box/callback`      | Read & write all files and folders                                                        | Calls `/oauth2/revoke`                                                         |
+| **Cloudflare R2** | `${BETTER_AUTH_URL}/api/auth/callback/storage_cloudflare_r2` | —                                                                   | `user-details.read,account-settings.read,workers-r2.read,workers-r2.write,offline_access` | Deletes DockMore credentials / token record                                    |
 
 ---
 

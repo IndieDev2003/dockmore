@@ -29,6 +29,9 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
               <Link href="/pricing" className="transition-colors hover:text-foreground">
                 Pricing
               </Link>
+              <Link href="/docs" className="transition-colors hover:text-foreground">
+                Docs
+              </Link>
               <Link href="/blogs" className="transition-colors hover:text-foreground">
                 Blog
               </Link>
@@ -112,6 +115,21 @@ export default function MarketingLayout({ children }: { children: ReactNode }) {
           <div className="space-y-2">
             <p className="font-medium text-foreground">Resources &amp; Support</p>
             <ul className="space-y-1.5">
+              <li>
+                <Link href="/docs" className="hover:text-foreground">
+                  API &amp; Docs
+                </Link>
+              </li>
+              <li>
+                <Link href="/openapi.json" className="hover:text-foreground">
+                  OpenAPI Spec
+                </Link>
+              </li>
+              <li>
+                <Link href="/llms.txt" className="hover:text-foreground">
+                  llms.txt
+                </Link>
+              </li>
               <li>
                 <Link href="/blogs" className="hover:text-foreground">
                   Blog

@@ -250,6 +250,8 @@ describe("Better Auth Social OAuth Configuration & Routes", () => {
     expect(formatAuthOAuthError("SOCIAL_ACCOUNT_ALREADY_LINKED")).toContain("already linked");
     expect(formatAuthOAuthError("FAILED_TO_UNLINK_LAST_ACCOUNT")).toContain("only sign-in method");
     expect(formatAuthOAuthError("SESSION_EXPIRED")).toContain("sign out and sign in");
+    expect(formatAuthOAuthError("invalid_scope")).toContain("scopes");
+    expect(formatAuthOAuthError("invalid_client")).toContain("client credentials");
     expect(
       formatAuthOAuthError("unknown_provider_error", "<script>alert(1)</script>"),
     ).not.toContain("<script>");

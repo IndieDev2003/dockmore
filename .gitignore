@@ -50,3 +50,6 @@ next-env.d.ts
 
 # local agent spec
 AGENTS.md
+
+.vercel
+.env*

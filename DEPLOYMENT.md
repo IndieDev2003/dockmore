@@ -187,7 +187,7 @@ If `AUTH_*` variables are unset, `lib/auth/oauth-config.ts` falls back to `GOOGL
 | `BOX_REDIRECT_URI`                                  | Legacy direct Box callback URI                                                                                      | `http://localhost:3000/api/v1/connections/oauth/box/callback`                                                                         |
 | `CLOUDFLARE_CLIENT_ID` / `CLOUDFLARE_CLIENT_SECRET` | Cloudflare R2 Control-Plane OAuth app (`client_secret` optional for public PKCE `none` clients)                     | `${BETTER_AUTH_URL}/api/auth/callback/storage_cloudflare_r2`                                                                          |
 | `CLOUDFLARE_TOKEN_ENDPOINT_AUTH_METHOD`             | `client_secret_basic`, `client_secret_post`, or `none` (defaults to `client_secret_basic` with secret, else `none`) | —                                                                                                                                     |
-| `CLOUDFLARE_OAUTH_SCOPES`                           | Comma-separated Cloudflare scopes                                                                                   | `user-details.read,account.read,workers_r2.read,workers_r2.write`                                                                     |
+| `CLOUDFLARE_OAUTH_SCOPES`                           | Comma-separated Cloudflare scopes                                                                                   | `user-details.read,account-settings.read,workers-r2.read,workers-r2.write,offline_access`                                             |
 
 ### Self-Hosted S3 & Storage Webhooks
 

@@ -80,6 +80,17 @@ const OAUTH_ERROR_MESSAGES: Record<string, string> = {
   redirect_uri_mismatch:
     "The OAuth redirect URI does not match the URL registered with the provider.",
   invalid_origin: "The request origin is not trusted by the authentication server.",
+  invalid_scope:
+    "The OAuth provider rejected one or more requested scopes. Check that the scopes enabled on your OAuth client match server configuration.",
+  invalid_client:
+    "The OAuth client credentials or token endpoint authentication method were rejected by the provider.",
+  invalid_request:
+    "The OAuth request was rejected by the provider. Verify your redirect URI and client configuration.",
+  unauthorized_client: "This OAuth client is not authorized for the requested grant type or flow.",
+  invalid_grant:
+    "The OAuth authorization code or refresh token is invalid or expired. Please try again.",
+  unsupported_response_type:
+    "The OAuth client does not support the authorization code response type.",
   cloudflare_oauth_not_connected:
     "Connect your Cloudflare account via OAuth before managing R2 buckets.",
 };
