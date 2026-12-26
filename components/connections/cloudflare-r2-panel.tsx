@@ -594,7 +594,8 @@ export function CloudflareR2Panel({
                               (() => {
                                 const bucketAllowance = computeR2RemainingStorage({
                                   usedBytes: bucket.usage.totalStorageBytes,
-                                  customBudgetBytes: existingConn?.providerConfig?.storageBudgetBytes,
+                                  customBudgetBytes:
+                                    existingConn?.providerConfig?.storageBudgetBytes,
                                 });
                                 return (
                                   <div className="space-y-2 rounded-md bg-muted/30 p-2 text-xs">
