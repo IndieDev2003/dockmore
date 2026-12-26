@@ -1,6 +1,8 @@
 import type mongoose from "mongoose";
 import { connectDB } from "@/lib/db/mongoose";
 import { ValidationError } from "@/lib/errors";
+import { getPreviewKind } from "@/lib/utils/format";
+import { isAllowedProviderThumbnailUrl, MAX_THUMBNAIL_BYTES } from "@/lib/utils/thumbnail";
 import type { ProviderType } from "@/lib/validation/schemas";
 import { FavoriteModel } from "@/models/favorite.model";
 import { FileCacheModel } from "@/models/file-cache.model";
@@ -404,6 +406,114 @@ export async function getFileDownload(params: {
   ]);
 
   return { access, metadata };
+}
+
+export type FileThumbnailResult =
+  | { available: false }
+  | { available: true; mode: "presigned_url"; url: string; mimeType: string; name: string }
+  | {
+      available: true;
+      mode: "proxy_response";
+      body: ReadableStream<Uint8Array>;
+      mimeType: string;
+      name: string;
+    }
+  | {
+      available: true;
+      mode: "stream";
+      streamResult: NonNullable<DownloadAccessResult["streamResult"]>;
+      mimeType: string;
+      name: string;
+    };
+
+export async function getFileThumbnail(params: {
+  workspaceId: mongoose.Types.ObjectId;
+  connectionId: string;
+  providerFileId: string;
+}): Promise<FileThumbnailResult> {
+  await checkEntitlement(params.workspaceId, "download", "file thumbnails");
+
+  const { connection, adapter } = await resolveOwnedConnectionAdapter(
+    params.workspaceId,
+    params.connectionId,
+  );
+
+  const cached = await FileCacheModel.findOne({
+    workspaceId: params.workspaceId,
+    connectionId: connection._id,
+    providerFileId: params.providerFileId,
+  })
+    .select("name mimeType size isFolder thumbnailUrl")
+    .lean();
+
+  const meta = cached ?? (await adapter.getMetadata(params.providerFileId).catch(() => null));
+
+  if (!meta || meta.isFolder) {
+    return { available: false };
+  }
+
+  const name = meta.name;
+  const mimeType = meta.mimeType;
+  const size = meta.size;
+  const thumbnailUrl = meta.thumbnailUrl;
+
+  if (
+    connection.provider === "google_drive" &&
+    thumbnailUrl &&
+    isAllowedProviderThumbnailUrl(thumbnailUrl)
+  ) {
+    try {
+      const res = await fetch(thumbnailUrl, {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(8_000),
+      });
+      const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
+      if (res.ok && res.body && contentType.startsWith("image/")) {
+        return {
+          available: true,
+          mode: "proxy_response",
+          body: res.body,
+          mimeType: contentType,
+          name,
+        };
+      }
+    } catch {
+      // Fall through to standard image thumbnail streaming
+    }
+  }
+
+  if (getPreviewKind(mimeType, name) !== "image") {
+    return { available: false };
+  }
+
+  if (size !== undefined && size > MAX_THUMBNAIL_BYTES) {
+    return { available: false };
+  }
+
+  const access = await adapter.getDownloadAccess(params.providerFileId, true);
+
+  if (access.mode === "presigned_url" && access.url) {
+    return {
+      available: true,
+      mode: "presigned_url",
+      url: access.url,
+      mimeType: mimeType || "application/octet-stream",
+      name,
+    };
+  }
+
+  if (access.mode === "stream" && access.streamResult) {
+    return {
+      available: true,
+      mode: "stream",
+      streamResult: access.streamResult,
+      mimeType: access.streamResult.mimeType || mimeType || "application/octet-stream",
+      name,
+    };
+  }
+
+  return { available: false };
 }
 
 export async function createFolder(params: {

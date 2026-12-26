@@ -1,5 +1,6 @@
-import { Clock, Download, FileText, Folder } from "lucide-react";
+import { Clock, Download } from "lucide-react";
 import Link from "next/link";
+import { FileThumbnail } from "@/components/explorer/file-thumbnail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -20,6 +21,7 @@ export interface RecentItem {
   provider: string;
   providerFileId: string;
   name: string;
+  mimeType?: string;
   isFolder: boolean;
   size?: number;
   action: string;
@@ -63,12 +65,8 @@ export function RecentView({ items }: { items: RecentItem[] }) {
               {items.map((item) => (
                 <TableRow key={item.id}>
                   <TableCell>
-                    <div className="flex items-center gap-2">
-                      {item.isFolder ? (
-                        <Folder className="size-4 text-amber-500" />
-                      ) : (
-                        <FileText className="size-4 text-muted-foreground" />
-                      )}
+                    <div className="flex items-center gap-2.5">
+                      <FileThumbnail file={item} variant="list" />
                       <span className="font-medium">{item.name}</span>
                     </div>
                   </TableCell>

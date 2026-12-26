@@ -8,11 +8,6 @@ import {
   ChevronRight,
   Download,
   Eye,
-  File,
-  FileAudio,
-  FileImage,
-  FileText,
-  FileVideo,
   Folder,
   FolderPlus,
   HardDrive,
@@ -35,6 +30,7 @@ import {
   FilePreviewDialog,
   type PreviewTargetFile,
 } from "@/components/explorer/file-preview-dialog";
+import { FileThumbnail } from "@/components/explorer/file-thumbnail";
 import { FormFieldError } from "@/components/forms/field-error";
 import {
   AlertDialog,
@@ -105,7 +101,6 @@ import {
   formatBytes,
   formatDateTime,
   formatRelativeDate,
-  getPreviewKind,
   getProviderLabel,
 } from "@/lib/utils/format";
 import { computeR2RemainingStorage } from "@/lib/utils/r2-storage";
@@ -150,6 +145,7 @@ interface ExplorerFile {
   createdAt?: string;
   modifiedAt?: string;
   webUrl?: string;
+  thumbnailUrl?: string;
   etag?: string;
   checksum?: string;
   isFavorite: boolean;
@@ -175,17 +171,6 @@ interface FilesApiResponse {
 interface BreadcrumbEntry {
   id?: string;
   label: string;
-}
-
-function FileIcon({ file }: { file: ExplorerFile }) {
-  if (file.isFolder) return <Folder className="size-4 shrink-0 text-amber-500" />;
-  const kind = getPreviewKind(file.mimeType, file.name);
-  if (kind === "image") return <FileImage className="size-4 shrink-0 text-sky-500" />;
-  if (kind === "video") return <FileVideo className="size-4 shrink-0 text-purple-500" />;
-  if (kind === "audio") return <FileAudio className="size-4 shrink-0 text-emerald-500" />;
-  if (kind === "pdf" || kind === "text")
-    return <FileText className="size-4 shrink-0 text-blue-500" />;
-  return <File className="size-4 shrink-0 text-muted-foreground" />;
 }
 
 export function ExplorerView() {
@@ -996,8 +981,15 @@ export function ExplorerView() {
                     />
                   </TableCell>
                   <TableCell className="max-w-xs sm:max-w-md">
-                    <div className="flex items-center gap-2.5">
-                      <FileIcon file={file} />
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => (file.isFolder ? openFolder(file) : setPreviewFile(file))}
+                        aria-label={file.isFolder ? `Open ${file.name}` : `Preview ${file.name}`}
+                        className="shrink-0 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <FileThumbnail file={file} variant="list" />
+                      </button>
                       {file.isFolder ? (
                         <Button
                           type="button"
@@ -1133,18 +1125,31 @@ export function ExplorerView() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {items.map((file) => (
-            <Card key={file.id} className="group transition-colors hover:border-foreground/30">
-              <CardContent className="p-3 space-y-2.5">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
+            <Card
+              key={file.id}
+              className="group overflow-hidden transition-colors hover:border-foreground/30"
+            >
+              <CardContent className="space-y-2.5 p-2.5">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => (file.isFolder ? openFolder(file) : setPreviewFile(file))}
+                    aria-label={file.isFolder ? `Open ${file.name}` : `Preview ${file.name}`}
+                    className="block w-full rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <FileThumbnail file={file} variant="grid" />
+                  </button>
+
+                  <div className="absolute top-2 left-2 rounded bg-background/85 p-1 shadow-xs backdrop-blur-xs">
                     <Checkbox
                       checked={selectedIds.has(file.id)}
                       onCheckedChange={() => toggleSelect(file.id)}
                       aria-label={`Select ${file.name}`}
+                      className="block"
                     />
-                    <FileIcon file={file} />
                   </div>
-                  <div className="flex items-center gap-0.5">
+
+                  <div className="absolute top-2 right-2 flex items-center gap-0.5 rounded bg-background/85 p-0.5 shadow-xs backdrop-blur-xs">
                     <Button
                       variant="ghost"
                       size="icon-xs"
@@ -1606,6 +1611,24 @@ export function ExplorerView() {
           </SheetHeader>
           {detailsFile && (
             <div className="space-y-3 px-4 text-sm">
+              <div className="space-y-2 pb-1">
+                <FileThumbnail file={detailsFile} variant="detail" />
+                {!detailsFile.isFolder && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full"
+                    onClick={() => {
+                      setPreviewFile(detailsFile);
+                      setDetailsFile(null);
+                    }}
+                  >
+                    <Eye className="size-3.5" />
+                    Open full preview
+                  </Button>
+                )}
+              </div>
               <div className="flex justify-between gap-2 border-b pb-2">
                 <span className="text-muted-foreground">Connection</span>
                 <span className="font-medium">{detailsFile.connectionName}</span>

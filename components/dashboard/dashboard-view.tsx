@@ -9,7 +9,6 @@ import {
   Clock,
   CreditCard,
   FileText,
-  Folder,
   HardDrive,
   Plus,
   RefreshCw,
@@ -17,6 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { FileThumbnail } from "@/components/explorer/file-thumbnail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,6 +88,7 @@ export interface DashboardResponse {
     providerPreset?: string;
     providerFileId: string;
     name: string;
+    mimeType?: string;
     isFolder: boolean;
     size?: number;
     action: string;
@@ -510,11 +511,7 @@ export function DashboardView({ initialData }: { initialData?: DashboardResponse
                 {recentFiles.map((item) => (
                   <li key={item.id} className="flex items-center justify-between gap-3 py-2.5">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      {item.isFolder ? (
-                        <Folder className="size-4 shrink-0 text-amber-500" />
-                      ) : (
-                        <FileText className="size-4 shrink-0 text-muted-foreground" />
-                      )}
+                      <FileThumbnail file={item} variant="list" />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">{item.name}</p>
                         <p className="truncate text-xs text-muted-foreground">

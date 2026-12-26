@@ -1,17 +1,11 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import {
-  AlertTriangle,
-  Download,
-  FileText,
-  Folder,
-  Info,
-  Search as SearchIcon,
-} from "lucide-react";
+import { AlertTriangle, Download, Info, Search as SearchIcon } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type FormEvent, useState } from "react";
+import { FileThumbnail } from "@/components/explorer/file-thumbnail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -43,6 +37,9 @@ interface SearchResultItem {
   providerPreset?: string;
   providerFileId: string;
   name: string;
+  mimeType?: string;
+  thumbnailUrl?: string;
+  etag?: string;
   isFolder: boolean;
   size?: number;
   modifiedAt?: string;
@@ -265,12 +262,8 @@ export function SearchView() {
               {data.items.map((item) => (
                 <TableRow key={item.id}>
                   <TableCell className="max-w-xs">
-                    <div className="flex items-center gap-2">
-                      {item.isFolder ? (
-                        <Folder className="size-4 shrink-0 text-amber-500" />
-                      ) : (
-                        <FileText className="size-4 shrink-0 text-muted-foreground" />
-                      )}
+                    <div className="flex items-center gap-2.5">
+                      <FileThumbnail file={item} variant="list" />
                       <span className="truncate font-medium">{item.name}</span>
                     </div>
                   </TableCell>

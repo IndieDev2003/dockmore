@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileText, Folder, Star } from "lucide-react";
+import { Download, Star } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { FileThumbnail } from "@/components/explorer/file-thumbnail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -99,12 +100,8 @@ export function FavoritesView({ initialItems }: { initialItems?: FavoriteItem[] 
               {items.map((item) => (
                 <TableRow key={item.id}>
                   <TableCell>
-                    <div className="flex items-center gap-2">
-                      {item.isFolder ? (
-                        <Folder className="size-4 text-amber-500" />
-                      ) : (
-                        <FileText className="size-4 text-muted-foreground" />
-                      )}
+                    <div className="flex items-center gap-2.5">
+                      <FileThumbnail file={item} variant="list" />
                       <span className="font-medium">{item.name}</span>
                     </div>
                   </TableCell>
