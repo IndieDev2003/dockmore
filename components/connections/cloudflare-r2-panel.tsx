@@ -8,11 +8,13 @@ import {
   Database,
   ExternalLink,
   HardDrive,
+  Link2,
   Loader2,
   Plus,
   RefreshCw,
   Unlink,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { OAuthProviderIcon } from "@/components/auth/oauth-provider-icon";
@@ -41,6 +43,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import {
   Select,
   SelectContent,
@@ -54,6 +57,7 @@ import { linkSocial } from "@/lib/auth/auth-client";
 import { formatAuthOAuthError } from "@/lib/auth/oauth-providers";
 import { CLOUDFLARE_R2_BETTER_AUTH_PROVIDER_ID } from "@/lib/auth/storage-oauth-providers";
 import { formatBytes, formatDateTime } from "@/lib/utils/format";
+import { computeR2RemainingStorage } from "@/lib/utils/r2-storage";
 
 interface CloudflareAccount {
   id: string;
@@ -109,7 +113,19 @@ interface CloudflareBucketsResponse {
   };
 }
 
+interface ExistingConnectionSummary {
+  id: string;
+  provider: string;
+  providerConfig?: {
+    preset?: string;
+    bucket?: string;
+    accountId?: string;
+    storageBudgetBytes?: number;
+  };
+}
+
 interface CloudflareR2PanelProps {
+  connections: ExistingConnectionSummary[];
   onConnectBucketToExplorer: (params: {
     bucket: string;
     accountId: string;
@@ -119,12 +135,41 @@ interface CloudflareR2PanelProps {
 
 const BUCKET_NAME_REGEX = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
 
-export function CloudflareR2Panel({ onConnectBucketToExplorer }: CloudflareR2PanelProps) {
+export function CloudflareR2Panel({
+  connections,
+  onConnectBucketToExplorer,
+}: CloudflareR2PanelProps) {
   const queryClient = useQueryClient();
   const [selectedAccountId, setSelectedAccountId] = useState<string>("");
   const [connecting, setConnecting] = useState(false);
+  const [connectingBucketName, setConnectingBucketName] = useState<string | null>(null);
   const [disconnectOpen, setDisconnectOpen] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+
+  const connectBucketOAuthMutation = useMutation({
+    mutationFn: (payload: { accountId: string; bucket: string; jurisdiction?: string }) =>
+      apiFetch<{ connection: { id: string; name: string } }>("/api/v1/cloudflare/buckets/connect", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }),
+    onMutate: (variables) => {
+      setConnectingBucketName(variables.bucket);
+    },
+    onSuccess: (res, variables) => {
+      toast.success(`Connected "${variables.bucket}" via Cloudflare OAuth.`);
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      void queryClient.invalidateQueries({ queryKey: ["usage-summary"] });
+      void queryClient.invalidateQueries({ queryKey: ["files"] });
+      return res;
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Failed to connect R2 bucket via OAuth");
+    },
+    onSettled: () => {
+      setConnectingBucketName(null);
+    },
+  });
 
   const statusQuery = useQuery({
     queryKey: ["cloudflare-status"],
@@ -462,6 +507,32 @@ export function CloudflareR2Panel({ onConnectBucketToExplorer }: CloudflareR2Pan
                   </div>
                 </div>
 
+                {(() => {
+                  const accountAllowance = computeR2RemainingStorage({
+                    usedBytes: bucketsQuery.data.summary.totalStorageBytes,
+                  });
+                  return (
+                    <div className="space-y-1.5 rounded-lg border bg-muted/20 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="font-medium">Account R2 Free Tier (10 GB/mo)</span>
+                        <span className="text-muted-foreground">
+                          {formatBytes(accountAllowance.usedBytes)} /{" "}
+                          {formatBytes(accountAllowance.limitBytes)} ·{" "}
+                          <strong className="font-semibold text-foreground">
+                            {accountAllowance.overLimitBytes > 0
+                              ? `${formatBytes(accountAllowance.overLimitBytes)} over`
+                              : `${formatBytes(accountAllowance.remainingBytes)} remaining`}
+                          </strong>
+                        </span>
+                      </div>
+                      <Progress value={accountAllowance.percent} className="h-1.5" />
+                      <p className="text-[11px] text-muted-foreground">
+                        Account-wide 10 GB/mo Free Tier; usage beyond 10 GB is pay-as-you-go.
+                      </p>
+                    </div>
+                  );
+                })()}
+
                 {bucketsQuery.data.buckets.length === 0 ? (
                   <div className="flex flex-col items-center rounded-lg border border-dashed py-8 text-center">
                     <Database className="mb-2 size-7 text-muted-foreground" />
@@ -483,75 +554,155 @@ export function CloudflareR2Panel({ onConnectBucketToExplorer }: CloudflareR2Pan
                   </div>
                 ) : (
                   <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                    {bucketsQuery.data.buckets.map((bucket) => (
-                      <div
-                        key={bucket.name}
-                        className="flex flex-col justify-between gap-3 rounded-lg border p-3.5"
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="truncate text-sm font-semibold">{bucket.name}</p>
-                            <Badge variant="outline" className="shrink-0 text-[10px]">
-                              {bucket.storageClass ?? "Standard"}
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-muted-foreground">
-                            {bucket.location
-                              ? `Location: ${bucket.location.toUpperCase()}`
-                              : "Auto"}
-                            {bucket.jurisdiction && bucket.jurisdiction !== "default"
-                              ? ` · ${bucket.jurisdiction.toUpperCase()}`
-                              : ""}
-                          </p>
-                          {bucket.usage ? (
-                            <div className="grid grid-cols-2 gap-2 rounded-md bg-muted/30 p-2 text-xs">
-                              <div>
-                                <p className="text-[11px] text-muted-foreground">Storage</p>
-                                <p className="font-medium">
-                                  {formatBytes(bucket.usage.totalStorageBytes)}
-                                </p>
-                              </div>
-                              <div>
-                                <p className="text-[11px] text-muted-foreground">Objects</p>
-                                <p className="font-medium">
-                                  {bucket.usage.totalObjectCount.toLocaleString()}
-                                </p>
+                    {bucketsQuery.data.buckets.map((bucket) => {
+                      const existingConn = connections.find(
+                        (c) =>
+                          c.providerConfig?.bucket === bucket.name &&
+                          (c.provider === "cloudflare_r2" ||
+                            (c.provider === "s3" && c.providerConfig?.preset === "cloudflare_r2")),
+                      );
+                      const isConnectingThis = connectingBucketName === bucket.name;
+
+                      return (
+                        <div
+                          key={bucket.name}
+                          className="flex flex-col justify-between gap-3 rounded-lg border p-3.5"
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="truncate text-sm font-semibold">{bucket.name}</p>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {existingConn && (
+                                  <Badge variant="secondary" className="text-[10px]">
+                                    Connected
+                                  </Badge>
+                                )}
+                                <Badge variant="outline" className="text-[10px]">
+                                  {bucket.storageClass ?? "Standard"}
+                                </Badge>
                               </div>
                             </div>
-                          ) : bucket.usageError ? (
-                            <p className="text-[11px] text-muted-foreground">{bucket.usageError}</p>
-                          ) : null}
-                          {bucket.creationDate && (
-                            <p className="text-[11px] text-muted-foreground">
-                              Created {formatDateTime(bucket.creationDate)}
+                            <p className="text-xs text-muted-foreground">
+                              {bucket.location
+                                ? `Location: ${bucket.location.toUpperCase()}`
+                                : "Auto"}
+                              {bucket.jurisdiction && bucket.jurisdiction !== "default"
+                                ? ` · ${bucket.jurisdiction.toUpperCase()}`
+                                : ""}
                             </p>
+                            {bucket.usage ? (
+                              (() => {
+                                const bucketAllowance = computeR2RemainingStorage({
+                                  usedBytes: bucket.usage.totalStorageBytes,
+                                  customBudgetBytes: existingConn?.providerConfig?.storageBudgetBytes,
+                                });
+                                return (
+                                  <div className="space-y-2 rounded-md bg-muted/30 p-2 text-xs">
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <div>
+                                        <p className="text-[11px] text-muted-foreground">Storage</p>
+                                        <p className="font-medium">
+                                          {formatBytes(bucket.usage.totalStorageBytes)}
+                                        </p>
+                                      </div>
+                                      <div>
+                                        <p className="text-[11px] text-muted-foreground">Objects</p>
+                                        <p className="font-medium">
+                                          {bucket.usage.totalObjectCount.toLocaleString()}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="border-t pt-1.5">
+                                      <p className="text-[11px] text-muted-foreground">
+                                        {bucketAllowance.mode === "custom_budget"
+                                          ? `Remaining (${formatBytes(bucketAllowance.limitBytes)} budget)`
+                                          : "Remaining (10 GB free tier)"}
+                                      </p>
+                                      <p className="font-medium">
+                                        {bucketAllowance.overLimitBytes > 0
+                                          ? `${formatBytes(bucketAllowance.overLimitBytes)} over`
+                                          : formatBytes(bucketAllowance.remainingBytes)}
+                                      </p>
+                                    </div>
+                                  </div>
+                                );
+                              })()
+                            ) : bucket.usageError ? (
+                              <p className="text-[11px] text-muted-foreground">
+                                {bucket.usageError}
+                              </p>
+                            ) : null}
+                            {bucket.creationDate && (
+                              <p className="text-[11px] text-muted-foreground">
+                                Created {formatDateTime(bucket.creationDate)}
+                              </p>
+                            )}
+                          </div>
+
+                          {existingConn ? (
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              className="w-full"
+                              render={
+                                <Link
+                                  href={`/explorer?connectionId=${encodeURIComponent(existingConn.id)}`}
+                                />
+                              }
+                            >
+                              <HardDrive className="size-3.5" />
+                              Open in Explorer
+                              <ExternalLink className="ml-auto size-3 text-muted-foreground" />
+                            </Button>
+                          ) : (
+                            <div className="flex flex-col gap-1.5">
+                              <Button
+                                size="xs"
+                                className="w-full"
+                                disabled={connectBucketOAuthMutation.isPending}
+                                onClick={() =>
+                                  connectBucketOAuthMutation.mutate({
+                                    accountId: bucketsQuery.data.accountId,
+                                    bucket: bucket.name,
+                                    jurisdiction: bucket.jurisdiction,
+                                  })
+                                }
+                              >
+                                {isConnectingThis ? (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                ) : (
+                                  <Link2 className="size-3.5" />
+                                )}
+                                Connect via OAuth
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                className="w-full"
+                                onClick={() =>
+                                  onConnectBucketToExplorer({
+                                    bucket: bucket.name,
+                                    accountId: bucketsQuery.data.accountId,
+                                    endpoint: bucket.s3Endpoint,
+                                  })
+                                }
+                              >
+                                <HardDrive className="size-3.5" />
+                                S3 Keys
+                                <ExternalLink className="ml-auto size-3 text-muted-foreground" />
+                              </Button>
+                            </div>
                           )}
                         </div>
-
-                        <Button
-                          variant="outline"
-                          size="xs"
-                          className="w-full"
-                          onClick={() =>
-                            onConnectBucketToExplorer({
-                              bucket: bucket.name,
-                              accountId: bucketsQuery.data.accountId,
-                              endpoint: bucket.s3Endpoint,
-                            })
-                          }
-                        >
-                          <HardDrive className="size-3.5" />
-                          Connect to Explorer
-                          <ExternalLink className="ml-auto size-3 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
 
                 <p className="text-[11px] text-muted-foreground">
-                  Cloudflare R2 storage and operations are billed directly by Cloudflare. Object
-                  uploads/downloads in Explorer use scoped R2 S3 API keys.
+                  Cloudflare R2 storage and operations are billed directly by Cloudflare. Connect
+                  buckets directly via OAuth for Dashboard, All Files &amp; Explorer, or use S3 Keys
+                  for direct browser presigned multipart uploads.
                 </p>
               </>
             ) : null}

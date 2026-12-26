@@ -2,6 +2,11 @@ import type { BetterAuthStorageProviderId } from "@/lib/auth/storage-oauth-provi
 import { ValidationError } from "@/lib/errors";
 import type { ProviderType, S3Preset } from "@/lib/validation/schemas";
 import { BOX_CAPABILITIES, BoxAdapter, type BoxCredentials } from "@/providers/box/box.adapter";
+import {
+  CLOUDFLARE_R2_OAUTH_CAPABILITIES,
+  CloudflareR2OAuthAdapter,
+  type CloudflareR2OAuthCredentials,
+} from "@/providers/cloudflare-r2/cloudflare-r2.adapter";
 import type {
   ProviderCapabilities,
   StorageProviderAdapter,
@@ -178,6 +183,8 @@ export function getDefaultCapabilities(provider: ProviderType): ProviderCapabili
   switch (provider) {
     case "s3":
       return { ...S3_CAPABILITIES };
+    case "cloudflare_r2":
+      return { ...CLOUDFLARE_R2_OAUTH_CAPABILITIES };
     case "google_drive":
       return { ...GOOGLE_DRIVE_CAPABILITIES };
     case "dropbox":
@@ -216,6 +223,30 @@ export function createProviderAdapter(params: {
         secretAccessKey: String(params.credentials.secretAccessKey ?? ""),
       };
       return new S3StorageAdapter(config);
+    }
+
+    case "cloudflare_r2": {
+      const creds: CloudflareR2OAuthCredentials = {
+        accessToken: params.credentials.accessToken as string | undefined,
+        refreshToken: params.credentials.refreshToken as string | undefined,
+        expiryDate: params.credentials.expiryDate as number | undefined,
+        scope: params.credentials.scope as string | undefined,
+        tokenType: params.credentials.tokenType as string | undefined,
+        email: (params.credentials.email ?? params.providerConfig.email) as string | undefined,
+      };
+      return new CloudflareR2OAuthAdapter(
+        creds,
+        {
+          accountId: String(params.providerConfig.accountId ?? ""),
+          bucket: String(params.providerConfig.bucket ?? ""),
+          jurisdiction: params.providerConfig.jurisdiction as string | undefined,
+        },
+        {
+          onTokensRefreshed: onTokensRefreshed
+            ? (updated) => onTokensRefreshed(updated as unknown as Record<string, unknown>)
+            : undefined,
+        },
+      );
     }
 
     case "google_drive": {

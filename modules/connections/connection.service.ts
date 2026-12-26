@@ -443,6 +443,134 @@ export async function createOrUpdateOAuthConnection(params: {
   return serializeConnection(created);
 }
 
+export async function createOrUpdateCloudflareR2OAuthConnection(params: {
+  userId: string;
+  workspaceId: mongoose.Types.ObjectId;
+  accountId: string;
+  bucket: string;
+  jurisdiction?: string;
+  endpoint: string;
+  name?: string;
+  betterAuthAccountId: string;
+  credentials: {
+    accessToken?: string;
+    refreshToken?: string;
+    expiryDate?: number;
+    scope?: string;
+    email?: string;
+  };
+}): Promise<{ connection: PublicStorageConnection; testResult: ConnectionTestResult }> {
+  await connectDB();
+
+  const jurisdiction = params.jurisdiction || "default";
+  const providerConfig: Record<string, unknown> = {
+    accountId: params.accountId,
+    bucket: params.bucket,
+    jurisdiction,
+    endpoint: params.endpoint,
+    region: "auto",
+    email: params.credentials.email,
+    scope: params.credentials.scope,
+    oauthSource: "better_auth",
+    betterAuthAccountId: params.betterAuthAccountId,
+  };
+
+  const adapter = createProviderAdapter({
+    provider: "cloudflare_r2",
+    credentials: params.credentials,
+    providerConfig,
+  });
+  const testResult = await adapter.testConnection();
+
+  const existing = await StorageConnectionModel.findOne({
+    workspaceId: params.workspaceId,
+    provider: "cloudflare_r2",
+    "providerConfig.accountId": params.accountId,
+    "providerConfig.bucket": params.bucket,
+    status: { $ne: "disconnected" },
+  });
+
+  if (existing) {
+    const aad = buildConnectionAad(params.workspaceId.toString(), existing._id.toString());
+    existing.credentialsEncrypted = encryptCredentials(params.credentials, aad);
+    existing.credentialKeyVersion = process.env.CREDENTIAL_KEY_VERSION || "v1";
+    existing.providerConfig = {
+      ...(existing.providerConfig ?? {}),
+      ...providerConfig,
+    };
+    existing.capabilities = getDefaultCapabilities("cloudflare_r2");
+    existing.status = "active";
+    existing.lastVerifiedAt = new Date();
+    existing.lastError = undefined;
+    if (params.name?.trim()) {
+      existing.name = params.name.trim();
+    }
+    await existing.save();
+
+    await recordActivity({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      connectionId: existing._id,
+      action: "connection.reconnect",
+      resourceType: "connection",
+      resourceId: existing._id.toString(),
+      resourceName: existing.name,
+      status: "success",
+      details: { provider: "cloudflare_r2", bucket: params.bucket },
+    });
+
+    return { connection: serializeConnection(existing), testResult };
+  }
+
+  // Enforce plan connection limit before adding a new connection.
+  await checkUsageLimit(params.workspaceId, "connections", 1, params.userId);
+
+  const newId = new mongoose.Types.ObjectId();
+  const aad = buildConnectionAad(params.workspaceId.toString(), newId.toString());
+  const credentialsEncrypted = encryptCredentials(params.credentials, aad);
+  const displayName = params.name?.trim() || `Cloudflare R2 (${params.bucket})`;
+
+  const created = await StorageConnectionModel.create({
+    _id: newId,
+    userId: params.userId,
+    workspaceId: params.workspaceId,
+    provider: "cloudflare_r2",
+    name: displayName,
+    status: "active",
+    authType: "oauth",
+    credentialsEncrypted,
+    credentialKeyVersion: process.env.CREDENTIAL_KEY_VERSION || "v1",
+    providerConfig,
+    capabilities: getDefaultCapabilities("cloudflare_r2"),
+    lastVerifiedAt: new Date(),
+  });
+
+  await Promise.all([
+    recordActivity({
+      userId: params.userId,
+      workspaceId: params.workspaceId,
+      connectionId: created._id,
+      action: "connection.create",
+      resourceType: "connection",
+      resourceId: created._id.toString(),
+      resourceName: created.name,
+      status: "success",
+      details: { provider: "cloudflare_r2", bucket: params.bucket, accountId: params.accountId },
+    }),
+    createNotification({
+      ownerId: params.userId,
+      workspaceId: params.workspaceId,
+      type: "connection_created",
+      title: `Connected ${created.name}`,
+      message: `R2 bucket "${params.bucket}" connected via Cloudflare OAuth and ready in Dashboard & Explorer.`,
+      severity: "success",
+      actionUrl: `/explorer?connectionId=${encodeURIComponent(created._id.toString())}`,
+    }),
+  ]);
+
+  return { connection: serializeConnection(created), testResult };
+}
+
 export async function createOrUpdateGoogleDriveConnection(params: {
   userId: string;
   workspaceId: mongoose.Types.ObjectId;
@@ -463,6 +591,7 @@ export async function updateUserConnection(params: {
   workspaceId: mongoose.Types.ObjectId;
   connectionId: string;
   name?: string;
+  storageBudgetBytes?: number | null;
   config?: {
     endpoint?: string;
     region?: string;
@@ -487,6 +616,17 @@ export async function updateUserConnection(params: {
 
   if (params.name !== undefined) {
     connection.name = params.name.trim();
+  }
+
+  if (params.storageBudgetBytes !== undefined) {
+    const nextProviderConfig = { ...(connection.providerConfig ?? {}) };
+    if (params.storageBudgetBytes === null) {
+      delete nextProviderConfig.storageBudgetBytes;
+    } else {
+      nextProviderConfig.storageBudgetBytes = params.storageBudgetBytes;
+    }
+    connection.providerConfig = nextProviderConfig;
+    connection.markModified("providerConfig");
   }
 
   if (params.config && connection.provider === "s3") {
@@ -669,7 +809,13 @@ export async function disconnectUserConnection(
   ]);
 
   const betterAuthAccountId = connection.providerConfig?.betterAuthAccountId;
-  if (typeof betterAuthAccountId === "string" && betterAuthAccountId.length > 0) {
+  // Never delete the shared Better Auth Cloudflare R2 account when disconnecting a single bucket,
+  // since other R2 buckets and the Cloudflare R2 Control Plane panel share it.
+  if (
+    connection.provider !== "cloudflare_r2" &&
+    typeof betterAuthAccountId === "string" &&
+    betterAuthAccountId.length > 0
+  ) {
     try {
       const { deleteBetterAuthStorageAccount } = await import("@/lib/auth/storage-oauth-sync");
       await deleteBetterAuthStorageAccount(betterAuthAccountId);

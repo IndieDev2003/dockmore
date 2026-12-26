@@ -638,6 +638,7 @@ export function ConnectionsView({
 
       {/* Cloudflare R2 Control Plane (OAuth bucket creation & usage) */}
       <CloudflareR2Panel
+        connections={connections}
         onConnectBucketToExplorer={({ bucket, endpoint }) =>
           openS3Modal("cloudflare_r2", {
             name: `Cloudflare R2 (${bucket})`,

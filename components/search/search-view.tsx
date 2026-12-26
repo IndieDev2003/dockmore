@@ -168,6 +168,7 @@ export function SearchView() {
             <SelectContent>
               <SelectItem value="all">All providers</SelectItem>
               <SelectItem value="s3">S3-Compatible</SelectItem>
+              <SelectItem value="cloudflare_r2">Cloudflare R2 (OAuth)</SelectItem>
               <SelectItem value="google_drive">Google Drive</SelectItem>
               <SelectItem value="dropbox">Dropbox</SelectItem>
               <SelectItem value="onedrive">Microsoft OneDrive</SelectItem>

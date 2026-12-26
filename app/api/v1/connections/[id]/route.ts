@@ -36,6 +36,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       workspaceId: ctx.workspaceId,
       connectionId: id,
       name: parsed.name,
+      storageBudgetBytes: parsed.storageBudgetBytes,
       config: parsed.config,
     });
 

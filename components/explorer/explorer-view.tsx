@@ -108,6 +108,7 @@ import {
   getPreviewKind,
   getProviderLabel,
 } from "@/lib/utils/format";
+import { computeR2RemainingStorage } from "@/lib/utils/r2-storage";
 
 interface ConnectionOption {
   id: string;
@@ -115,8 +116,24 @@ interface ConnectionOption {
   provider: string;
   status: string;
   capabilities: Record<string, boolean>;
-  providerConfig?: { preset?: string };
+  providerConfig?: { preset?: string; bucket?: string; storageBudgetBytes?: number };
 }
+
+interface ConnectionQuotaResponse {
+  connectionId: string;
+  provider: string;
+  bucket: string | null;
+  accountId: string | null;
+  storageBudgetBytes: number | null;
+  quota: {
+    available: boolean;
+    usedBytes?: number;
+    totalBytes?: number;
+    freeBytes?: number;
+  };
+}
+
+const R2_BUDGET_PRESETS_GB = [10, 50, 100, 500, 1024] as const;
 
 interface ExplorerFile {
   id: string;
@@ -201,6 +218,9 @@ export function ExplorerView() {
   const [transferTarget, setTransferTarget] = useState<ExplorerFile | null>(null);
   const [transferOperation, setTransferOperation] = useState<"copy" | "move">("copy");
 
+  const [budgetDialogOpen, setBudgetDialogOpen] = useState(false);
+  const [budgetInputGb, setBudgetInputGb] = useState("10");
+
   // Upload state
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -215,6 +235,37 @@ export function ExplorerView() {
 
   const connections = connectionsQuery.data?.connections ?? [];
   const activeConnection = connections.find((c) => c.id === activeConnectionId);
+
+  const quotaQuery = useQuery({
+    queryKey: ["connection-quota", activeConnectionId],
+    enabled: Boolean(activeConnectionId && activeConnection),
+    queryFn: () =>
+      apiFetch<ConnectionQuotaResponse>(
+        `/api/v1/connections/${encodeURIComponent(activeConnectionId)}/quota`,
+      ),
+  });
+
+  const updateBudgetMutation = useMutation({
+    mutationFn: (storageBudgetBytes: number | null) =>
+      apiFetch(`/api/v1/connections/${encodeURIComponent(activeConnectionId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ storageBudgetBytes }),
+      }),
+    onSuccess: (_res, storageBudgetBytes) => {
+      toast.success(
+        storageBudgetBytes === null
+          ? "Reset to Cloudflare R2 10 GB/mo Free Tier tracker"
+          : `Saved storage budget (${formatBytes(storageBudgetBytes)})`,
+      );
+      setBudgetDialogOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["connection-quota", activeConnectionId] });
+      void queryClient.invalidateQueries({ queryKey: ["connections"] });
+      void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Failed to update storage budget");
+    },
+  });
 
   const filesQuery = useQuery({
     queryKey: [
@@ -711,6 +762,7 @@ export function ExplorerView() {
               <SelectContent>
                 <SelectItem value="all">All providers</SelectItem>
                 <SelectItem value="s3">S3-Compatible</SelectItem>
+                <SelectItem value="cloudflare_r2">Cloudflare R2 (OAuth)</SelectItem>
                 <SelectItem value="google_drive">Google Drive</SelectItem>
                 <SelectItem value="dropbox">Dropbox</SelectItem>
                 <SelectItem value="onedrive">Microsoft OneDrive</SelectItem>
@@ -760,6 +812,84 @@ export function ExplorerView() {
           </div>
         </div>
       </div>
+
+      {/* Live storage quota / remaining bar */}
+      {activeConnection &&
+        quotaQuery.data?.quota.available &&
+        quotaQuery.data.quota.usedBytes !== undefined &&
+        (() => {
+          const usedBytes = quotaQuery.data.quota.usedBytes;
+          if (activeConnection.provider === "cloudflare_r2") {
+            const allowance = computeR2RemainingStorage({
+              usedBytes,
+              customBudgetBytes: quotaQuery.data.storageBudgetBytes,
+            });
+            return (
+              <div className="space-y-2 rounded-lg border bg-card px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <HardDrive className="size-3.5 text-muted-foreground" />
+                    <span className="font-medium">
+                      {allowance.mode === "custom_budget"
+                        ? "Custom Bucket Budget"
+                        : "Cloudflare R2 Free Tier (10 GB/mo)"}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {formatBytes(allowance.usedBytes)} / {formatBytes(allowance.limitBytes)}
+                    </span>
+                    <span className="font-semibold text-foreground">
+                      {allowance.overLimitBytes > 0
+                        ? `${formatBytes(allowance.overLimitBytes)} over limit`
+                        : `${formatBytes(allowance.remainingBytes)} remaining`}
+                    </span>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => {
+                      const currentGb = quotaQuery.data?.storageBudgetBytes
+                        ? Math.round((quotaQuery.data.storageBudgetBytes / 1024 ** 3) * 100) / 100
+                        : 10;
+                      setBudgetInputGb(String(currentGb));
+                      setBudgetDialogOpen(true);
+                    }}
+                  >
+                    {allowance.mode === "custom_budget" ? "Edit Budget" : "Set Budget"}
+                  </Button>
+                </div>
+                <Progress value={allowance.percent} className="h-1.5" />
+                <p className="text-[11px] text-muted-foreground">
+                  {allowance.mode === "custom_budget"
+                    ? "Soft budget set in DockMore · R2 has no hard cap (pay-as-you-go)."
+                    : "Cloudflare R2 includes 10 GB/mo free account-wide · pay-as-you-go beyond."}
+                </p>
+              </div>
+            );
+          }
+
+          const totalBytes = quotaQuery.data.quota.totalBytes;
+          if (totalBytes && totalBytes > 0) {
+            const remaining = Math.max(0, totalBytes - usedBytes);
+            const pct = Math.min(100, Math.round((usedBytes / totalBytes) * 100));
+            return (
+              <div className="space-y-1.5 rounded-lg border bg-card px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="flex items-center gap-2 font-medium">
+                    <HardDrive className="size-3.5 text-muted-foreground" />
+                    Storage Usage
+                  </span>
+                  <span>
+                    {formatBytes(usedBytes)} / {formatBytes(totalBytes)} ·{" "}
+                    <strong className="font-semibold">{formatBytes(remaining)} remaining</strong>
+                  </span>
+                </div>
+                <Progress value={pct} className="h-1.5" />
+              </div>
+            );
+          }
+
+          return null;
+        })()}
 
       {/* Bulk selection bar */}
       {selectedIds.size > 0 && (
@@ -1394,6 +1524,78 @@ export function ExplorerView() {
 
       {/* Preview Dialog */}
       <FilePreviewDialog file={previewFile} onClose={() => setPreviewFile(null)} />
+
+      {/* R2 Custom Storage Budget Dialog */}
+      <Dialog open={budgetDialogOpen} onOpenChange={setBudgetDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>R2 Storage Budget</DialogTitle>
+            <DialogDescription>
+              Set a soft storage budget for this bucket to track remaining space in DockMore.
+              Cloudflare R2 has no hard cap; usage beyond 10 GB/mo account-wide is pay-as-you-go.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsedGb = Number(budgetInputGb);
+              if (!Number.isFinite(parsedGb) || parsedGb <= 0) {
+                toast.error("Enter a storage budget greater than 0 GB.");
+                return;
+              }
+              updateBudgetMutation.mutate(Math.round(parsedGb * 1024 ** 3));
+            }}
+            className="space-y-4"
+          >
+            <div className="flex flex-wrap gap-1.5">
+              {R2_BUDGET_PRESETS_GB.map((gb) => (
+                <Button
+                  key={gb}
+                  type="button"
+                  variant={Number(budgetInputGb) === gb ? "default" : "outline"}
+                  size="xs"
+                  onClick={() => setBudgetInputGb(String(gb))}
+                >
+                  {gb >= 1024 ? `${gb / 1024} TB` : `${gb} GB`}
+                </Button>
+              ))}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="r2-budget-gb">Budget (GB)</Label>
+              <Input
+                id="r2-budget-gb"
+                type="number"
+                min="0.1"
+                max="102400"
+                step="any"
+                value={budgetInputGb}
+                onChange={(e) => setBudgetInputGb(e.target.value)}
+                required
+              />
+            </div>
+            <DialogFooter className="gap-2 sm:justify-between">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={updateBudgetMutation.isPending}
+                onClick={() => updateBudgetMutation.mutate(null)}
+              >
+                Use 10 GB Free Tier
+              </Button>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" onClick={() => setBudgetDialogOpen(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={updateBudgetMutation.isPending}>
+                  {updateBudgetMutation.isPending && <Loader2 className="size-4 animate-spin" />}
+                  Save Budget
+                </Button>
+              </div>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* File Details Sheet */}
       <Sheet open={Boolean(detailsFile)} onOpenChange={(open) => !open && setDetailsFile(null)}>

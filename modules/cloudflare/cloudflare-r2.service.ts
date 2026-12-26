@@ -10,6 +10,8 @@ import { connectDB } from "@/lib/db/mongoose";
 import { ProviderError, ValidationError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { recordActivity } from "@/modules/activity/activity.service";
+import { createOrUpdateCloudflareR2OAuthConnection } from "@/modules/connections/connection.service";
+import { runConnectionSync } from "@/modules/indexing/indexing.service";
 import { createNotification } from "@/modules/notifications/notification.service";
 
 const CLOUDFLARE_API_BASE = "https://api.cloudflare.com/client/v4";
@@ -275,11 +277,19 @@ async function refreshCloudflareAccessToken(params: {
   return json.access_token;
 }
 
-async function getValidCloudflareOAuthToken(userId: string): Promise<{
+export interface CloudflareOAuthTokenBundle {
   betterAuthAccountId: string;
   externalAccountId: string;
   accessToken: string;
-} | null> {
+  refreshToken?: string;
+  expiryDate?: number;
+  scope?: string;
+  email?: string;
+}
+
+export async function getCloudflareOAuthTokenBundle(
+  userId: string,
+): Promise<CloudflareOAuthTokenBundle | null> {
   const auth = await getAuth();
   const authCtx = await auth.$context;
   const accounts = await authCtx.internalAdapter.findAccounts(userId);
@@ -325,6 +335,23 @@ async function getValidCloudflareOAuthToken(userId: string): Promise<{
     betterAuthAccountId: account.id,
     externalAccountId: account.accountId,
     accessToken,
+    refreshToken,
+    expiryDate: expiresAtMs,
+    scope: account.scope ?? undefined,
+  };
+}
+
+async function getValidCloudflareOAuthToken(userId: string): Promise<{
+  betterAuthAccountId: string;
+  externalAccountId: string;
+  accessToken: string;
+} | null> {
+  const bundle = await getCloudflareOAuthTokenBundle(userId);
+  if (!bundle) return null;
+  return {
+    betterAuthAccountId: bundle.betterAuthAccountId,
+    externalAccountId: bundle.externalAccountId,
+    accessToken: bundle.accessToken,
   };
 }
 
@@ -656,4 +683,70 @@ export async function createCloudflareR2Bucket(input: CreateCloudflareR2BucketIn
     bucket,
     s3Endpoint: buildCloudflareR2S3Endpoint(validAccountId),
   };
+}
+
+export async function connectCloudflareR2BucketViaOAuth(params: {
+  userId: string;
+  workspaceId: mongoose.Types.ObjectId;
+  accountId: string;
+  bucket: string;
+  jurisdiction?: CloudflareR2Jurisdiction;
+  name?: string;
+}) {
+  const validAccountId = assertValidCloudflareAccountId(params.accountId);
+  const validBucket = assertValidR2BucketName(params.bucket);
+  const bundle = await getCloudflareOAuthTokenBundle(params.userId);
+  if (!bundle) {
+    throw new ValidationError(
+      "Connect your Cloudflare account via OAuth first.",
+      undefined,
+      "CLOUDFLARE_OAUTH_NOT_CONNECTED",
+    );
+  }
+
+  let email: string | undefined;
+  try {
+    const userRes = await cloudflareApiRequest<{ email?: string }>({
+      accessToken: bundle.accessToken,
+      path: "/user",
+    });
+    email = userRes?.email?.trim();
+  } catch {
+    email = undefined;
+  }
+
+  const endpoint = buildCloudflareR2S3Endpoint(validAccountId);
+  const { connection, testResult } = await createOrUpdateCloudflareR2OAuthConnection({
+    userId: params.userId,
+    workspaceId: params.workspaceId,
+    accountId: validAccountId,
+    bucket: validBucket,
+    jurisdiction: params.jurisdiction ?? "default",
+    endpoint,
+    name: params.name,
+    betterAuthAccountId: bundle.betterAuthAccountId,
+    credentials: {
+      accessToken: bundle.accessToken,
+      refreshToken: bundle.refreshToken,
+      expiryDate: bundle.expiryDate,
+      scope: bundle.scope,
+      email,
+    },
+  });
+
+  // Trigger an immediate best-effort metadata sync so bucket files appear in Dashboard & All Files right away.
+  await runConnectionSync({
+    userId: params.userId,
+    workspaceId: params.workspaceId,
+    connectionId: connection.id,
+    mode: "manual",
+  }).catch((error) => {
+    logger.warn("Initial R2 OAuth bucket sync failed", {
+      connectionId: connection.id,
+      bucket: validBucket,
+      error,
+    });
+  });
+
+  return { connection, testResult };
 }

@@ -63,6 +63,7 @@ export function getProviderLabel(provider: string, preset?: string): string {
     if (preset === "digitalocean_spaces") return "DigitalOcean Spaces";
     return "S3-Compatible";
   }
+  if (provider === "cloudflare_r2") return "Cloudflare R2";
   if (provider === "google_drive") return "Google Drive";
   if (provider === "dropbox") return "Dropbox";
   if (provider === "onedrive") return "Microsoft OneDrive";

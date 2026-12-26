@@ -24,6 +24,7 @@ import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiFetch } from "@/lib/api/client";
 import { formatBytes, formatRelativeDate, getProviderLabel } from "@/lib/utils/format";
+import { computeR2RemainingStorage } from "@/lib/utils/r2-storage";
 
 export interface DashboardResponse {
   stats: {
@@ -60,7 +61,12 @@ export interface DashboardResponse {
       name: string;
       provider: string;
       status: string;
-      providerConfig?: { preset?: string; bucket?: string; email?: string };
+      providerConfig?: {
+        preset?: string;
+        bucket?: string;
+        email?: string;
+        storageBudgetBytes?: number;
+      };
       lastSyncedAt?: string;
       lastVerifiedAt?: string;
       lastError?: string;
@@ -408,16 +414,53 @@ export function DashboardView({ initialData }: { initialData?: DashboardResponse
                     </div>
 
                     {quota.available && quota.usedBytes !== undefined ? (
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs text-muted-foreground">
-                          <span>Provider storage usage</span>
-                          <span>
-                            {formatBytes(quota.usedBytes)}
-                            {quota.totalBytes ? ` / ${formatBytes(quota.totalBytes)}` : ""}
-                          </span>
+                      connection.provider === "cloudflare_r2" ? (
+                        (() => {
+                          const allowance = computeR2RemainingStorage({
+                            usedBytes: quota.usedBytes,
+                            customBudgetBytes: connection.providerConfig?.storageBudgetBytes,
+                          });
+                          return (
+                            <div className="space-y-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
+                                <span>
+                                  {allowance.mode === "custom_budget"
+                                    ? "Custom budget"
+                                    : "R2 Free Tier (10 GB/mo)"}
+                                </span>
+                                <span>
+                                  {formatBytes(allowance.usedBytes)} /{" "}
+                                  {formatBytes(allowance.limitBytes)} ·{" "}
+                                  <strong className="font-medium text-foreground">
+                                    {allowance.overLimitBytes > 0
+                                      ? `${formatBytes(allowance.overLimitBytes)} over`
+                                      : `${formatBytes(allowance.remainingBytes)} remaining`}
+                                  </strong>
+                                </span>
+                              </div>
+                              <Progress value={allowance.percent} className="h-1.5" />
+                              <p className="text-[11px] text-muted-foreground">
+                                {allowance.mode === "custom_budget"
+                                  ? "Custom budget · pay-as-you-go"
+                                  : "R2 10 GB/mo Free Tier · pay-as-you-go beyond"}
+                              </p>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs text-muted-foreground">
+                            <span>Provider storage usage</span>
+                            <span>
+                              {formatBytes(quota.usedBytes)}
+                              {quota.totalBytes
+                                ? ` / ${formatBytes(quota.totalBytes)} · ${formatBytes(Math.max(0, quota.totalBytes - quota.usedBytes))} remaining`
+                                : ""}
+                            </span>
+                          </div>
+                          {quotaPct !== null && <Progress value={quotaPct} className="h-1.5" />}
                         </div>
-                        {quotaPct !== null && <Progress value={quotaPct} className="h-1.5" />}
-                      </div>
+                      )
                     ) : (
                       <div className="flex items-center justify-between text-xs text-muted-foreground">
                         <span>Provider quota</span>

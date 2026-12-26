@@ -1,6 +1,13 @@
 import { z } from "zod";
 
-export const PROVIDER_TYPES = ["s3", "google_drive", "dropbox", "onedrive", "box"] as const;
+export const PROVIDER_TYPES = [
+  "s3",
+  "cloudflare_r2",
+  "google_drive",
+  "dropbox",
+  "onedrive",
+  "box",
+] as const;
 export type ProviderType = (typeof PROVIDER_TYPES)[number];
 
 export const S3_PRESETS = [
@@ -65,6 +72,13 @@ export const createConnectionSchema = z.discriminatedUnion("provider", [
 
 export const updateConnectionSchema = z.object({
   name: z.string().trim().min(1, "Connection name is required").max(100).optional(),
+  storageBudgetBytes: z
+    .number()
+    .int()
+    .positive("Storage budget must be greater than 0")
+    .max(100 * 1024 ** 4, "Storage budget cannot exceed 100 TB")
+    .nullable()
+    .optional(),
   config: s3CredentialsSchema.partial().optional(),
 });
 
